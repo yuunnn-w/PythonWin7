@@ -1,7 +1,10 @@
 # PythonWin7 设计文档
 
 > 本文记录架构与技术决策的依据。执行步骤见仓库 README，验证方法见 [testing.md](testing.md)。
-> 机制考证的技术依据：Python 3.14.7 / 3.12.0 官方树（含 free-threaded 变体）的二进制导入表核对，以及 VxKex NEXT 1.2.3.2462 源码（`KexDll/`、`01-Extended DLLs/`）的逐文件阅读。
+> 机制考证的技术依据：Python 3.14.7 / 3.12.0 官方树（含 free-threaded 变体）的二进制导入表核对，
+> 以及 VxKex NEXT 1.2.3.2462 源码（`KexDll/`、`01-Extended DLLs/`）的逐文件阅读。
+> 0.2.0 又对两棵发布树（3.12.10、3.15.3，含它们的 `*.pyw7bak` 原件）重做了同样的核对，
+> 结果在第 2 节；结论没有变化，但"缺口随版本变少"这个直觉被推翻了。
 
 ## 1. 统一路线：一条主路线，四层纵深
 
@@ -16,14 +19,14 @@
 
 本方案收敛为一条主路线：运行时层默认安装，静态 IAT 从"主路线"降级为两个确定的小角色——
 
-1. **引导（bootstrap）**：核心 DLL（python3XX.dll）的导入快照先于任何注入完成，其 Win8+ 静态导入必须离线修好，解释器进程才起得来、注入才发生得了。（3.14.x 为 2 条：KERNEL32!AddDllDirectory/RemoveDllDirectory → KxBase；3.12.0 为 7 条：上述 2 条 + CopyFile2/PssCaptureSnapshot/PssQuerySnapshot/PssFreeSnapshot → KxBase，外加 api-ms-win-core-path-l1-1-0.dll 整描述符换名 —— 3.12 树内不带该文件，3.14 起官方自带。条数只能扫描确定，不能按版本猜。扫描驱动，按扫描出的缺口打，不多打。）
+1. **引导（bootstrap）**：核心 DLL（python3XX.dll）的导入快照先于任何注入完成，其 Win8+ 静态导入必须离线修好，解释器进程才起得来、注入才发生得了。条数只能扫描确定，不能按版本猜（实测数字见下面第 2 节：3.14.x 2 条，3.12.10 8 处，3.15.3 10 处）。扫描驱动，按扫描出的缺口打，不多打。
 2. **兜底（fallback）**：运行时层覆盖不了的形态——独立 .exe 的自有导入（子进程镜像的导入快照同样先于注入）、无 Kx 实现的函数——由门禁静态修。
 
 加载期的主体覆盖交给**内存导入改写**（见 §5.3），wheel 的 pyd 不再逐文件动刀。
 
-## 2. Python 3.14 在 Win7 的实际缺失（基于本树二进制的导入表核对）
+## 2. 核心 DLL 在 Win7 的实际缺失（逐棵树实测，不是按版本推断）
 
-工具：`tools/scan_tree.py`（纯 stdlib PE 解析）+ 裸 Win7 SP1 API 基线（`assets/baseline/x64/6.1.7600.txt`，YY-Thunks 数据库）。整树扫描（核心 + 标准库 pyd + numpy 全部二进制），缺失集合：
+工具：`tools/scan_tree.py` / `pywin7gate.pe`（纯 stdlib PE 解析）+ 裸 Win7 SP1 API 基线（`assets/baseline/x64/6.1.7600.txt`，YY-Thunks 数据库）。下面是 0.1.0 在 3.14.7 树上做的整树扫描（核心 + 标准库 pyd + numpy 全部二进制）得到的缺失集合：
 
 | # | 缺失 | 范围 | 处置 |
 |---|---|---|---|
@@ -34,7 +37,14 @@
 
 第三方依赖（libcrypto-3/libssl-3/libffi-8/libtommath/sqlite3/tcl90/tcl9tk90）全部已在树内 `DLLs\` 且对 Win7 基线**无独有缺失**。PE 头 OS/subsystem 版本 =6.0 ≤ 6.1，无 CPIW 拦截问题。
 
-**这 4 类之外没有任何其他 Win8+ 独有静态导入**——这是"静态引导面积极小"的实证基础。注意"缺失面随版本单调变小"的直觉**不成立**：3.12.0 的引导缺口为 7 条（比 3.14.x 还多：python312.dll 静态导入 CopyFile2 与 PssCaptureSnapshot/PssQuerySnapshot/PssFreeSnapshot，且树内不带 api-ms-win-core-path-l1-1-0.dll）。3.11 及以前官方就支持 Win7，本工具集的贡献是免 KB2999226 前提 + 面向未来 wheel 的运行时保险。
+**这 4 类之外没有任何其他 Win8+ 独有静态导入**——这是"静态引导面积极小"的实证基础。注意"缺失面随版本单调变小"的直觉**不成立**。0.2.0 用同一份基线重测了两棵发布树的原件（`*.pyw7bak`）：
+
+| 树 | `python3XX.dll` 原始未解析导入 | 内容 | 打完结果 |
+|---|---|---|---|
+| 3.12.10 | 8 处 | `KERNEL32` 的 AddDllDirectory / RemoveDllDirectory / CopyFile2 / PssCaptureSnapshot / PssQuerySnapshot / PssFreeSnapshot，加 `api-ms-win-core-path-l1-1-0.dll` 的 PathCchCombineEx / PathCchSkipRoot（3.12 树内不带这个 api-set 文件） | 0 处（一次整描述符换名 + 6 次函数级重定向） |
+| 3.15.3 | 10 处 | 上面 8 处 + `GetSystemTimePreciseAsFileTime` + `GetCurrentThreadStackLimits` | 0 处（同一套扫描驱动代码，无版本分支） |
+
+3.11 及以前官方就支持 Win7，本工具集的贡献是免 KB2999226 前提 + 面向未来 wheel 的运行时保险。
 
 ## 3. IAT 补丁技术（src/pywin7gate/iatpatch.py）
 
@@ -71,13 +81,17 @@ donor 技术救不了"目标 OS 上根本没有这个文件"的 DLL 名（例如
 
 ### 5.2 组件与触发链
 
-- **PyKexLdr**（启动器，顶替入口 exe）：通用解析——扫描同级 `python3*.dll`得版本 stem（"39"…"314t"；排除 python3.dll/python3t.dll 稳定 ABI shim），按自身文件名尾 `t` 选 free-threaded 变体，`PYW7_GUI` 编译开关选 pythonw。找不到（≤3.12 复制式 venv 里启动器被复制到 Scripts\）则回退读上级 `pyvenv.cfg` 的 `home=` 行解析，并设 `__PYVENV_LAUNCHER__`=自身路径（getpath.py 3.11+ 用它识别 venv）。3.13+ venv 是 redirector exe（读 pyvenv.cfg home 执行基树 python.exe=启动器），链路天然闭合；3.12 及更早的官方重定向器（`Lib\venv\scripts\nt\python.exe`/`pythonw.exe`）只静态导入 VERSION.dll/KERNEL32.dll，经 Win7 基线扫描无缺失，build_pack 不做替换。命令行**原样透传**（venv 的 argv[0] 语义依赖这一点）。挂起创建真解释器 → 依次远程注入 KexDll.dll、PyKexBoot.dll → 恢复主线程。
+- **PyKexLdr**（启动器，顶替入口 exe）：通用解析——扫描同级 `python3*.dll` 得版本 stem（"39"…"314t"；排除 python3.dll/python3t.dll 稳定 ABI shim），按自身文件名尾 `t` 选 free-threaded 变体。找不到（≤3.12 复制式 venv 里启动器被复制到 Scripts\）则回退读上级 `pyvenv.cfg` 的 `home=` 行解析。3.13+ venv 是 redirector exe（build_pack 把它换成 PyKexLdr），链路天然闭合；3.12 及更早的官方重定向器（`Lib\venv\scripts\nt\python.exe`/`pythonw.exe`）只静态导入 VERSION.dll/KERNEL32.dll，经 Win7 基线扫描无缺失，build_pack 不做替换。**0.2.0 起在自己进程内跑解释器**：先清环境（见 §6b），再 `LoadLibraryExW(KexDll.dll)` → `LoadLibraryExW(PyKexBoot.dll)`（装好 CPIW 补丁与两个 hook）→ `LoadLibraryExW(python3XX.dll)`（它的导入由 hook 在映射时改写；`LOAD_WITH_ALTERED_SEARCH_PATH` 保证 venv Scripts 里的副本也能找到树根的 kx*/UCRT），最后 `GetProcAddress("Py_Main")` 并用 `CommandLineToArgvW(GetCommandLineW())` 得到 argc/argv 调它（shell32 运行时加载，静态导入表仍只有 kernel32）。原实现是"挂起创建 python3XX.exe → 远程注入 → 等子进程退出"：多一次进程创建与三轮远程注入，且 multiprocessing 认为它创建的是桩、真正跑代码的是孙子进程，进程池句柄复制失败（见下）。命令行**原样解析**（argv[0] 语义依赖这一点）；KexDll/PyKexBoot 缺失时照常加载解释器 DLL（静态层不依赖运行时层），只有解释器 DLL 或 `Py_Main` 找不到才退出 9009。
 - **KexDll.dll**：仅作原语提供者（KexHkInstallBasicHook inline hook 引擎、KexNt* 直接 syscall 封装、KexPatchCpiwSubsystemVersionCheck）。
 - **PyKexBoot.dll**：注入后挂两个 hook + CPIW 补丁：
   1. `NtCreateUserProcess` hook → 子进程强制挂起+放宽句柄 → watcher 线程轮询 Toolhelp 快照至 kernel32 映射后注入同套 DLL（递归任意深度，上限 3 秒，超时/失败降级为无 Kex 运行，绝不卡死子进程）。
   2. `NtMapViewOfSection` hook → 内存导入改写引擎（§5.3）。
 
 与官方 VxKex 的差异（都为满足零系统足迹）：官方靠注册表 IFEO（全局、需管理员）触发与传播；本方案全部在进程内完成。
+
+**注入的两半独立判定**（PyKexBoot 自身的子进程传播）：watcher 线程给孙进程注入时按两半分别判断——目标进程里已经有 KexDll（例如它是由官方 venv 重定向器、或一个已被注入过的父进程创建的）时只补 PyKexBoot，两个都不在才依次补两半。早期实现把"缺 PyKexBoot"当成"整个运行时都不缺"的反证，同一进程里重复注入 KexDll 会与第一份的 inline hook 撞车（0.2.0 修复的 P1）。判据在 `PykexChildModuleState` 的模块位图里，验收套件的 G2 组断言 `inject-kexdll-present` / `inject-boot-done` / `create-child-stub-skip` 三个计数。
+
+**为什么入口要改成进程内**：旧结构里入口是桩、真解释器是它创建的同级 `python3XX.exe`，`sys.executable` 与 `sys._base_executable` 都指向桩。`mp.Pool` / `ProcessPoolExecutor` 会重新拉起 `sys.executable`（又一个桩），真正执行子进程代码的进程因此是创建管道句柄那个进程的**孙子**，跨这一层复制句柄被拒绝（`multiprocessing.reduction.duplicate` 报 WinError 5），池永远拿不到结果；3.12 的 `venv` 还会按 `sys._base_executable` 往 `<venv>\Scripts` 复制解释器副本。0.2.0 把启动器改成在**自己进程内**加载解释器 DLL （见 §5.2）：被创建的那个进程就是执行代码的进程，两个问题一起消失，sitecustomize 里曾为此加的 `_base_executable` 重定向与 `add_dll_directory` 补偿也随之删除。G3 组在桩入口与真解释器入口两条路径上分别断言池可用。
 
 ### 5.3 内存导入改写引擎（PyKexBoot）
 
@@ -96,7 +110,7 @@ donor 技术救不了"目标 OS 上根本没有这个文件"的 DLL 名（例如
 | KxNt | ntdll 1981/1983 | 2 |
 | KxUser/KxAdvapi/KxNet/KxCryp/KxCrt/KxCom | 100% | 0 |
 
-**Kx 覆盖是语法级的**（导出表对齐），个别实现有上游缺陷：已知VxKex-NEXT 1.2.3.2462 `KxBase!GetThreadDescription` 实现有栈损坏 bug（给 NtQueryInformationThread 传 `&Description` 而非 `Description`，调用即栈损坏/访问违例），且 Get/SetThreadDescription 依赖的 `ThreadNameInformation` 原语 Win7 没有。验收探针 DLL（tests/testdll）因此选用三个实现自包含的 Win8+ API（GetSystemTimePreciseAsFileTime / GetCurrentThreadStackLimits / IsWow64Process2）。
+**Kx 覆盖是语法级的**（导出表对齐），个别实现有上游缺陷：已知VxKex-NEXT 1.2.3.2462 `KxBase!GetThreadDescription` 实现有栈损坏 bug（给 NtQueryInformationThread 传 `&Description` 而非 `Description`，调用即栈损坏/访问违例）；该缺陷在 1.2.3.2466 的源码里仍然存在（`01-Extended DLLs/KxBase/thread.c`，见 `third_party/README.md` 的上游核对记录）。且 Get/SetThreadDescription 依赖的 `ThreadNameInformation` 原语 Win7 没有。验收探针 DLL（tests/testdll）因此选用三个实现自包含的 Win8+ API（GetSystemTimePreciseAsFileTime / GetCurrentThreadStackLimits / IsWow64Process2）。
 
 ## 6. 第三方 wheel 门禁（pywin7gate）
 
@@ -152,4 +166,28 @@ donor 技术救不了"目标 OS 上根本没有这个文件"的 DLL 名（例如
 
 ## 9. 杀软/EDR 注意事项
 
-运行时层使用 VirtualAllocEx + WriteProcessMemory + CreateRemoteThread 做远程注入，这是杀软/EDR 的重点盯防行为。全部注入目标都是本进程树内的 Python 后代进程、载荷是随树分发的白文件，但**部署前务必在目标环境的杀软策略下实测**。纯静态回退路线（`--no-vxkex`）不用任何注入。
+入口进程不再被远程注入：PyKexLdr 在自己进程内 `LoadLibrary` KexDll/PyKexBoot（0.2.0 起）。运行时层**传播到非启动器子进程**（cmd.exe、python3XX.exe 等）时仍使用 VirtualAllocEx + WriteProcessMemory + CreateRemoteThread 做远程注入，这是杀软/EDR 的重点盯防行为。全部注入目标都是本进程树内的后代进程、载荷是随树分发的白文件，但**部署前务必在目标环境的杀软策略下实测**。纯静态回退路线（`--no-vxkex`）不用任何注入。
+
+## 10. 这套结构的复杂度账（0.2.0 实测；这一轮列出的项目已全部处理）
+
+架构本身只有四层（静态文件层 / 引导 IAT 补丁 / 第三方 wheel 门禁 / 运行时层），工具面只有一个入口
+（`build_pack.py`）加一个门禁（`python -m pywin7gate`）。真正的复杂度成本在**同一件事被两处实现**，
+这一轮把这些重复逐项消掉了（下表九项都是 0.2.0 里做完的）；剩下的只有外部资产（VxKex/YY-Thunks）的版本选择，不是代码重复：
+
+| 项 | 状态 | 实测依据 |
+|---|---|---|
+| PE 解析两份实现（`tools/pe_scan.py` 与 `pywin7gate/pe.py`） | 已合并 | 改前后对同一批文件的输出逐字符一致；435 行 → 170 行 |
+| 可选后端名单两份（`scan_tree.py` 与门禁） | 已合并 | 移入 `pywin7gate.gate`，两边共用 |
+| 整树审计与安装门禁各自判读一遍 | 已合并 | `gate.classify_file()` 成为唯一判读；`scan_tree` 删掉自己的运行时覆盖模型；3.12 树全树 4971 个二进制 27 s，`missing=0` |
+| 装包只需两条命令（PyPI + PyTorch CPU 索引） | 已合并 | PyPI 的 Windows torch wheel 就是 CPU 构建，一条 `uv pip install --exact` |
+| 3.15 排除清单靠打包时手工记 | 已合并 | 变成 `requirements.txt` 里的 `# skip315` 标记，过滤是一条命令 |
+| Scripts 可搬迁的两套做法（`.bat` 包装 / PyKexExe shim） | 已删其一 | `tools/make_stub_bats.py` 删除 |
+| 三个 C 组件里重复的助手函数（字符串/路径/日志/CRT 替身） | **已做（0.2.0）** | 244 行重复（PyKexLdr 148 + PyKexExe 67 + PyKexBoot 29）收进 `runtime/pykex.h`，三个组件 `#include "../pykex.h"` 后重编译并复测两棵树 |
+| 重定向表两份（C 的 `g_Redirects` 167 条 / Python 的 `RUNTIME_REDIRECT_PAIRS`） | **已做（0.2.0）** | `g_Redirects` 改为 `#include "redirects_gen.inc"`，该文件由 `tools/gen_redirects.py` 从 `fixers.RUNTIME_REDIRECT_PAIRS` 生成（`PyKexBoot/build.bat` 编译前刷新）；S 组检查改为 `gen_redirects.py --check`（生成物不过期） |
+| 入口是"桩进程 + 被注入的解释器子进程"两级 | **已做（0.2.0）** | PyKexLdr 改为在自己进程内 `LoadLibrary(KexDll)` → `LoadLibrary(PyKexBoot)` → `LoadLibrary(python3XX.dll)` → 调 `Py_Main(argc, argv)`。少一次进程创建与三轮远程注入；被创建的进程就是执行代码的进程，`mp.Pool` 与 3.12 venv 的两处 sitecustomize 变通随之删除 |
+
+关于"能不能只留静态层"：实测过（同一棵树，4881 个二进制）——运行时层开着时**不需要动任何文件**，
+168 个导入靠内存改写；关掉运行时层则要做 74 个文件 / 168 个导入的静态手术。手术本身不贵，
+但它随包版本漂移（每次装新包都要重新扫、重新修），而内存改写只有一张 167 行的表。
+因此主路线仍然是"引导处静态、其余运行时"；`--no-launcher` 与 `--no-vxkex` 保留为杀软/合规
+场景的退路，不是默认。

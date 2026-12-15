@@ -18,11 +18,17 @@ rem 跳过 S 组静态扫描（树很大时可省时间）：
 py tests\test_win7_tree.py --tree <PYTHON_DIR> --skip-static
 ```
 
-参数：`--tree` 被测树目录；`--python` 显式指定被测解释器；`--groups` 逗号分隔的分组列表（默认 `G0,G1,G2,G3,G4,G5,S`）；`--skip-static` 跳过 S 组。
+参数：`--tree` 被测树目录；`--python` 显式指定被测解释器；`--groups` 逗号分隔的分组列表（默认 `G0,G1,G2,G3,G4,G5,S`）；`--skip-static` 跳过 S 组；`--report FILE` 把完整输出另存为 UTF-8 文件（这是带去 Win7 目标机的工件，控制台下会被截断的部分都在里面）；`--entries stub,real` 选择驱动进程模型分组（G1–G5）的入口，默认两者都跑。
+
+**入口口径**：G1–G5 对每个入口分别跑一遍，结果行末标注 `(stub)` / `(real)`。`stub` 是树根的 `python.exe`（PyKexLdr 桩，带运行时层），`real` 是版本化解释器 `python3XX.exe`（只有静态层）。两列不一致时，差异来自运行时层/入口链路，而不是树的内容。`real` 入口下 G5 记 SKIP 是预期判据：版本化 exe 不是入口、进程里没有 PyKexBoot 可注入，它能否独立运行由 G0–G4 判定。
 
 环境隔离套件 `tests/test_isolation.py` 的参数只有 `--tree`（必需，指向被测树目录）；
 脚本会在临时目录里伪造外来 Python/Anaconda 目录并注入敌意环境变量，无需另行准备测试环境。
 两个套件都用退出码表达结果（0 = 全部通过）。
+
+两套套件的临时现场（探针目录、venv、伪造的 Anaconda）建在系统临时目录、退出时自动删除；
+失败了想留着看现场就设 `PYW7_KEEP_TMP=1`。它们不会往被测树里写任何东西，G4 的"搬家"测试
+是把 venv 复制到另一个临时目录再驱动，树本身不动。
 
 ### 分组与检查内容
 
@@ -31,23 +37,25 @@ py tests\test_win7_tree.py --tree <PYTHON_DIR> --skip-static
 | G0 | 解释器启动 + 版本核对（按树的 python3XX.dll stem 自动判定预期版本） |
 | G1 | 标准库二进制模块 import（ssl/sqlite3/ctypes/lzma/bz2/zstd/tkinter…） |
 | G2 | 功能冒烟：SSL 上下文、ctypes 调用、add_dll_directory、时间源、zlib、sqlite |
-| G3 | 第三方（装了 numpy 则跑 linalg）+ subprocess + multiprocessing spawn |
+| G3 | 第三方（装了 numpy 则跑 linalg）+ 进程模型矩阵：`subprocess` 两层深度、`mp.Process`（显式 Pipe）、`mp.Pool`、`ProcessPoolExecutor`、`mp.Manager`，每个都必须真的拿到子进程结果。池类用例带 30 秒超时（拿不到结果就是缺陷，不能挂死整条套件）；探针里被调用的函数定义在模块级，否则 spawn 子进程里找不到它们 |
 | G4 | venv 创建 + venv 解释器 prefix 检测（3.13+ 依赖树内被替换为 PyKexLdr 的 venv 重定向器） |
 | G5 | 运行时改写探针：`tests/testdll/TestWin8Api.dll`（静态导入 3 个 Win8+ kernel32 API：GetSystemTimePreciseAsFileTime / GetCurrentThreadStackLimits / IsWow64Process2）不改文件直接 ctypes 加载；加载后其内存导入描述符应变为 `kxbase.dll`、3 个 API 调用成功；负对照 `PYW7HOOK=0` 时描述符保持 `KERNEL32.dll`（裸 Win7 上负对照加载失败属预期，探针进程已设 SEM_FAILCRITICALERRORS 抑制系统弹窗，可无人值守运行） |
 | S | 静态验收：`tools/scan_tree.py` 全树零缺失 + 门禁清单哈希校验 + C 端 `g_Redirects` 与 Python 端 `RUNTIME_REDIRECT_PAIRS` 重定向表一致性 |
 
 ### S 组扫描口径（scan_tree 的分类模型）
 
-静态解析不出来的导入不会一律判死，按加载现实分四类：
+静态解析不出来的导入不会一律判死。`tools/scan_tree.py` 现在直接调用安装门禁的同一份判读（`pywin7gate.gate.classify_file` → `_classify`），所以审计工具和门禁不可能对同一个文件给出不同结论；导入按门禁给出的 kind 分桶：
 
 | 桶 | 含义 | 是否失败 |
 |---|---|---|
-| missing | 静态不可解 + 运行时层不覆盖 + 非可选提供方 + 树内也找不到 | **失败** |
-| runtime-covered | 运行时层（PyKexBoot 加载期改写）覆盖：按 RUNTIME_REDIRECT_PAIRS 换名，并按树内 Kx*.dll 真实导出表逐函数核对 | 不失败 |
-| optional-absent | 可选厂商提供方缺失（MPI/MATLAB/HSL/VTK/调试 CRT/Qt3D/QtWebEngine/DirectML/netCDF 滤镜等）：该功能在原生 Windows 上没装对应运行库同样不可用，非 Win7 缺陷 | 不失败（列出） |
-| bootstrap | 提供方 DLL 在树内他处，由包自己的 ctypes/add_dll_directory 引导加载（shapely.libs 等），OS loader 静态视角看不到 | 不失败（列出） |
+| missing | 门禁给出的 blocker（kind：`no-kx-impl` / `dll-not-found` / `unsupported-dll` / `no-redirect-target` / `redirect-target-lacks-func`） | **失败** |
+| runtime-covered | 运行时层覆盖：按 `RUNTIME_REDIRECT_PAIRS` 换名，并按树内 Kx*.dll 真实导出表**逐函数**核对（`.exe` 不算，它的导入快照先于注入完成） | 不失败 |
+| static-jobs | 能修，但要改文件：整条描述符换名 / 逐函数 IAT 重定向。默认口径下只有 `.exe` 会落到这里（打包时已经改过，所以扫描时通常是 0）；`--static-only` 下这是"静态层单独要动多少处"的真实数字 | 不失败 |
+| pack-covered | 由本包自己部署的文件覆盖（`api-ms-win-*` / `ext-ms-win-*` / vcruntime / msvcp / Kx* / 树根 DLL） | 不失败 |
+| optional-absent | 可选厂商提供方缺失（MPI/MATLAB/HSL/调试 CRT/Qt3D·QtGamepad·QtWebEngine/DirectML/netCDF 滤镜…）：该功能在原生 Windows 上没装对应运行库同样不可用，非 Win7 缺陷 | 不失败（列出） |
+| vendored-in-tree | 提供方 DLL 在树内别处（包自己的 `ctypes` / `os.add_dll_directory` 引导加载），门禁的做法是把它私有部署一份到引用者旁边 | 不失败（列出） |
 
-`--static-only` 可关掉运行时层建模做纯静态口径（用于审计静态层本身）。
+`--static-only` 关掉运行时层建模，用来审计静态层本身要承担多少处改动。
 
 单独跑整树扫描（S 组的本体）：
 
@@ -61,9 +69,9 @@ py tools\scan_tree.py <PYTHON_DIR> --json report.json   :: 附加机器可读报
 
 ### 通过标准
 
-- 所有分组 PASS；G3 在未安装 numpy 时该项记跳过不算失败；
+- 所有分组 PASS；G3 在未安装 numpy 时该项记跳过不算失败；`real` 入口的 G5 记 SKIP 是预期判据（见上"入口口径"），不算失败；
 - S 组要求 `missing=0`、门禁清单 0 问题、两表一致；
-- 该套件在官方 3.14.7（普通 + free-threaded）与 3.12.0 树上全部通过。`--no-vxkex` 回退路线下 G5 不适用（无运行时层），跑 G0–G4+S 即可。
+- 0.2.0 的两棵树（3.12.10 与 3.15.3）在开发机上按默认分组全部通过，具体数字见 `CHANGELOG.md`。`--no-vxkex` 回退路线下 G5 不适用（无运行时层），跑 G0–G4+S 即可。
 
 ## 2. 在真实 Win7 SP1 硬件/虚拟机上验证
 
@@ -92,7 +100,7 @@ py tests\test_isolation.py --tree %PY%        :: I1-I7 环境隔离验收
 - **G5 探针**：确认 TestWin8Api.dll 的内存导入描述符变为 kxbase.dll 且 3 个 API 调用成功。
 - **系统日志**：事件查看器检查 SideBySide / 应用程序错误日志。
 - **os.system 链**：cmd 孙进程的递归注入。
-- **杀软/EDR**：运行时层依赖远程注入，在目标环境的杀软策略下确认无拦截，必要时加白名单或退回 `--no-vxkex`。
+- **杀软/EDR**：入口进程在自己进程内加载运行时层，但传播到非启动器子进程时仍用远程注入；在目标环境的杀软策略下确认无拦截，必要时加白名单或退回 `--no-vxkex`。
 - 诊断：`PYW7DEBUG=1` 后运行时层向 `%TEMP%\pykexboot-dbg.log` 写低频事件日志。任一失败按 README 故障排查表处理。
 
 已知需在真机留意的点：KxBase 的 AddDllDirectory 模拟在 Win7 上走的是模拟路径（开发机上走的是真 API），其主要受害场景（delvewheel 包）已由门禁的vendored 摊平静态化解；3.9/3.10 的 venv 链路（getpath.c 时代）建议在真机顺带验证；3.13+ 的 venv 依赖树内被替换为 PyKexLdr 的重定向器（官方 venvlauncher.exe 静态导入 api-ms-win-core-path-l1-1-0.dll，裸 Win7 起不来），3.12 及更早用官方 `Lib\venv\scripts\nt\python.exe`/`pythonw.exe` 重定向器（只导入 VERSION.dll/KERNEL32.dll，通过基线扫描、无需替换），G4 通过即已覆盖；`Scripts\*.exe` 入口 shim 已 PyKexExe 化（stub 按自身相对位置找解释器，无内嵌路径），整树搬迁/改名后无需任何命令——若目标机上某个 shim 失效，先确认它仍在 `<树>\Scripts\` 内，再手工 `python -m pywin7gate shims` 复核转换状态；目标机装有其他 Python 发行版（实测 Anaconda）时的两类干扰已由**环境隔离层**内置免疫：PATH 里的外来解释器目录被剔除、本树提到最前，jupyter_core 的 `which()` 分发只会命中本树 shim（旧症状：`python -m jupyter lab` 命中 Anaconda 的 shim 报 WinError 5）；PYTHONHOME/PYTHONPATH 在启动器层即被清除，CONDA_*/VIRTUAL_ENV 由 sitecustomize 清除，user site 关闭。真机用 `tests\test_isolation.py --tree %PY%` 验收（I1–I7）；诊断某命令实际命中谁：`python -c "from jupyter_core.command import _jupyter_abspath; print(_jupyter_abspath('lab'))"`；PATH 里的外部 node.exe（现代 Node 需 Win8+）会在 jupyterlab 启动探测时反复弹"无法定位入口"模态框，树内已对 `jupyterlab/commands.py` 的 `_yarn_config`/`_node_check` 打 SetErrorMode 补丁（build_pack step 9 自动施加），探测静默失败、弹窗消除，jupyter lab 运行本身不依赖 node。

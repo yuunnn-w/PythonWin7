@@ -3,17 +3,22 @@
 # 配套完整清单与说明：docs/packages.md
 #
 # 规则：
-#   - 统一一份文件，同时用于 Python 3.12（全量主力）和 Python 3.14（子集）两棵树
-#   - 除 pyinstaller<6（Win7 目标机硬性要求）外一律不锁版本，装最新版
-#   - 3.14 树上没有 cp314 wheel 的包逐条尝试、失败自动跳过并记录
-#   - torch/torchvision/torchaudio 不在本文件，见 requirements-torch-cpu.txt
-#     （PyPI 的 torch 会拉数 GB 的 CUDA 依赖，必须走 PyTorch CPU 专用源）
+#   - 统一一份文件，同时用于 Python 3.12（全量主力）和 Python 3.15（能装的部分）
+#     两棵树；本文件不锁版本（只有 pyinstaller<6 是 Win7 目标机的硬性要求）
+#   - 选版规则：核心栈必须到最新；其余每个包也逐个尝试到自己的最新；
+#     挡住核心包最新的包直接不装（原因写在被去掉的那一行旁边）
+#   - 实际安装用**生成的锁定文件**（lock_cp312.txt / lock_cp315.txt，全部 ==x.y.z），
+#     本文件只是它的输入。生成方法见 docs/packages.md「安装与分发流程要点」
+#   - 3.15 树上没有 cp315 wheel 的包逐条尝试、失败自动跳过并记录
+#   - torch 三件套在本文件里（见第六节）：PyPI 的 Windows wheel 就是 CPU 构建，
+#     不需要 PyTorch 的 CPU 专用索引，也不需要 +cpu 这种本地版本号
 #   - pythonocc-core 不在本文件（PyPI 无 wheel），走 conda-forge 环境复制方案
 #   - opencv 只装 opencv-contrib-python（它是 opencv-python 的超集，二者同装会文件冲突）
 #
 # 安装命令（在联网/开发机执行，先按 docs/playbook.md 配好目录内 pip 隔离）：
-#   3.12 树：uv pip install --python <目标树>\python.exe -r requirements.txt
-#   3.14 树：逐条循环安装，失败跳过
+#   uv pip install --python <目标树>\python.exe -r lock_cp312.txt --exact
+#   （只有一个索引：PyPI。--exact 让 site-packages 与锁定完全一致，多余包会被摘掉；
+#    换树就换 lock 文件）
 # ============================================================================
 
 # ---------- 一、基础科学计算 ----------
@@ -32,7 +37,7 @@ polars
 xarray
 dask
 pyarrow
-h5py
+h5py  # skip315 无 cp315 wheel
 tables
 netCDF4
 zarr
@@ -80,7 +85,8 @@ pingouin
 scikit-posthocs
 patsy
 reliability
-lifelines
+# lifelines 不装：最新版 0.30.3 要求 pandas>=2.1,<3.0，会把核心栈的 pandas 压在 2.x；
+# 0.30.0 虽号称接受 pandas 3，但上游自己的最新版明确不支持 pandas 3。生存分析可用 statsmodels 做。
 uncertainties
 pymc
 
@@ -88,7 +94,7 @@ pymc
 scikit-learn
 xgboost
 lightgbm
-catboost
+catboost  # skip315 无 cp315 wheel
 imbalanced-learn
 category_encoders
 feature-engine
@@ -100,13 +106,21 @@ hdbscan
 mlxtend
 yellowbrick
 flaml
-sktime
-statsforecast
+# sktime 不装：它把自身压到 0.8.0（2022 年版，scikit-learn 1.10 之后无兼容发布），
+# 而 0.8.0 在 cp312/cp315 上没有 wheel、sdist 构建又失败 —— 装不上也没有意义。
+# statsforecast 不装：最新版 2.1.1 要求 pandas<3.0，同样挡住核心栈的 pandas 3。
+# 时间序列需求由 darts / tsfresh 覆盖（它们与 pandas 3 兼容）。
 darts
 tsfresh
 mlflow
 
-# ---------- 六、深度学习（纯 CPU；torch 三件套见 requirements-torch-cpu.txt） ----------
+# ---------- 六、深度学习（纯 CPU） ----------
+# torch / torchvision / torchaudio 直接取 PyPI：Windows 的 win_amd64 wheel 本身就是
+# CPU 构建（torch/lib 里只有 torch_cpu.dll，没有 cuDNN/cuBLAS 之类；torch.__version__
+# 自己写的是 "2.15.0+cpu"），不需要 PyTorch 的 CPU 专用索引。
+torch
+torchvision
+torchaudio
 lightning
 torchmetrics
 torchinfo
@@ -121,18 +135,18 @@ sentence-transformers
 timm
 peft
 onnx
-onnxruntime
+onnxruntime  # skip315 上游 wheel 只到 cp314
 optimum
 tensorboard
-kornia
+kornia  # skip315 无 Windows wheel
 
 # ---------- 七、自然语言处理与中文工具 ----------
 spacy
 nltk
-gensim
+gensim  # skip315 无 cp315 wheel
 jieba
 pypinyin
-fasttext-wheel
+fasttext-wheel  # skip315 无 cp315 wheel
 
 # ---------- 八、计算机视觉与 OCR ----------
 opencv-contrib-python
@@ -143,15 +157,16 @@ imageio-ffmpeg
 albumentations
 ultralytics
 supervision
-rapidocr-onnxruntime
+rapidocr-onnxruntime  # skip315 依赖 onnxruntime
 easyocr
 pytesseract
 imagehash
 qrcode
 pyzbar
 av
-moviepy
-open3d
+# moviepy 不装：最新版 2.2.1 要求 pillow<12，挡住核心栈的 pillow 13；旧版 moviepy 已停止维护。
+# 视频剪辑用 av / imageio-ffmpeg 完成。
+open3d  # skip315 无 cp315 wheel
 
 # ---------- 九、可视化、绘图与交互应用 ----------
 matplotlib
@@ -176,9 +191,10 @@ shiny
 nicegui
 pywebio
 itables
-ydata-profiling
 sweetviz
-pygwalker
+# ydata-profiling 不装：它要求 numpy>=1.16,<2.4 且 pandas<3，会把整个科学计算
+# 核心栈压到旧版（numpy/pandas 都要降级）。需要 EDA 报告请单独装一份 venv。
+# pygwalker 不装：最新版 0.5.0.5 要求 duckdb<2.0，挡住核心栈的 duckdb 2。
 
 # ---------- 十、专业工程：有限元、网格与结构 ----------
 pyvista
@@ -186,14 +202,16 @@ meshio
 gmsh
 pygmsh
 scikit-fem
-sfepy
-ansys-mapdl-core
+# sfepy  # 装不上：sdist 在本机构建失败（setuptools 后端报错），且无 Windows wheel
+# ansys-mapdl-core  # 装不上：依赖的 ansys-api-mapdl-v0 的 python_requires 写成 ">=3.5.*"，sdist 必定失败，上游也不给 wheel
 ansys-dpf-core
-pyamg
+pyamg  # skip315 无 cp315 wheel
 trimesh
 numpy-stl
 sectionproperties
-openseespy
+# openseespy 只保留在 3.12 树：它的 opensees.pyd 直接链接 python312.dll，
+# 在 3.15 树上 import 失败（DLL load failed），已从 lock_cp315.txt 移除
+openseespy  # skip315 pyd 直接链 python312.dll
 PyNiteFEA
 openmdao
 # pyoptsparse：PyPI 无此包（仅 GitHub 源码，需 Fortran 编译），不进入批量安装，离线环境按需手动处理
@@ -201,12 +219,12 @@ fipy
 ezdxf
 
 # ---------- 十一、专业工程：疲劳、振动与声学 ----------
-pyLife
+pyLife  # skip315 无 cp315 wheel
 fatpack
 rainflow
 py_fatigue
 FLife
-sdynpy
+sdynpy  # skip315 无 Windows wheel
 pyEMA
 control
 librosa
@@ -219,16 +237,16 @@ sounddevice
 noisereduce
 mutagen
 pydub
-pyaudio
+pyaudio  # skip315 无 cp315 wheel
 soundcard
 vosk
-faster-whisper
+faster-whisper  # skip315 依赖 onnxruntime
 
 # ---------- 十二、专业工程：CAD、航空、单位与物性 ----------
 pycatia
 pywin32
 comtypes
-cadquery
+cadquery==2.8.0  # skip315 OCP 没有 cp315 wheel；这里钉 2.8.0 是为了让 CAD 栈（cadquery-ocp 7.9.3.1 + trame 查看器）保持最新，代价是 3.12 树的 vtk 被它的 vtk==9.6.2 精确锁定
 # pythonocc-core：PyPI 无可用 wheel，走 conda-forge 复制方案（见 docs/packages.md 附录 C）
 pyautocad
 pint
@@ -259,7 +277,7 @@ authlib
 pyjwt
 itsdangerous
 grpcio
-grpcio-tools
+grpcio-tools  # skip315 无 cp315 wheel
 protobuf
 pyzmq
 celery
@@ -293,7 +311,8 @@ selenium
 playwright
 DrissionPage
 robotframework
-rpaframework
+# rpaframework 不装：最新版 34.1.0 要求 pywin32<=311，挡住核心栈的 pywin32 312。
+# Robot Framework 本体（robotframework）保留。
 screen_brightness_control
 plyer
 
@@ -371,7 +390,7 @@ langchain-openai
 langchain-anthropic
 langchain-ollama
 langchain-huggingface
-langchain-chroma
+langchain-chroma  # skip315 依赖新版 chromadb，而它依赖 onnxruntime
 langchain-mcp-adapters
 langgraph
 langgraph-checkpoint
@@ -395,7 +414,7 @@ instructor
 modelscope
 # RAG 与向量检索
 chromadb
-faiss-cpu
+faiss-cpu  # skip315 无 cp315 wheel
 rank-bm25
 sqlite-vec
 ragas
@@ -412,7 +431,7 @@ prompt_toolkit
 tabulate
 loguru
 tenacity
-cachetools
+cachetools<8  # mlflow>=3 与 pymc>=6 都要求 cachetools<8；不压它就会让 mlflow 退到 1.27、pymc/pytensor 退到旧版
 diskcache
 joblib
 more-itertools
@@ -483,7 +502,33 @@ setuptools
 wheel
 build
 PyQt5
-pyqt5-tools
+# pyqt5-tools 在 0.2.0 中移除：它会把 qt5-tools / qt5-applications 约 2 GB 的 Qt5
+# 工具二进制带进树里，而其中的 Qt 二进制需要裸 Win7 上没有的 WinRT 导出，装进来既用不了也没有被任何包引用。
 ttkbootstrap
 customtkinter
 wxPython
+
+# ---------- 二十三、审阅后补入（2026-12-15；来源与理由见 docs/packages.md「候选清单」） ----------
+# 来源 A：那份 Python 3.7 环境清单里有、我们原先没有的 8 个
+acoular
+traits
+jupyter
+jupyter-console
+maturin
+PyLaTeX
+bleach
+ordered-set
+# 来源 C：科研/工业设计覆盖面核对表里找到的 13 个
+cvxpy  # skip315 依赖 osqp（没有 cp315 wheel），其 sdist 的 CMake 构建在本机失败
+pyoptinterface
+numdifftools
+periodictable
+asteval
+pygame  # skip315 无 cp315 wheel；sdist 构建需要 MSYS2 预编译包，本机构建失败
+geopandas
+pandas-stubs
+scikit-fuzzy
+pyshark
+html5lib
+azure-storage-blob
+mysql-connector-python

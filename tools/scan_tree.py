@@ -2,27 +2,36 @@
 # -*- coding: utf-8 -*-
 """scan_tree.py -- whole-tree static Win7 acceptance scan.
 
-Walks a Python tree (or any directory) and checks every .exe/.dll/.pyd
-against the bare-Win7 SP1 (6.1.7600) API baseline, using the vendored
-pywin7gate PE parser and the JSON baseline.  Each binary's own directory,
-the tree root and ``DLLs/`` count as privately-deployed DLL dirs (this
-models how the Windows loader actually resolves siblings).
+Walks a Python tree (or any directory) and checks every .exe/.dll/.pyd against
+the bare-Win7 SP1 (6.1.7600) API baseline.  The judgement is the install gate's
+own (`pywin7gate.gate.classify_file`): same resolution model, same rules, so
+the audit and the gate cannot disagree about a file.  The tree root and
+``DLLs/`` count as privately-deployed DLL dirs (this models how the Windows
+loader actually resolves siblings), and a binary's own directory is always in
+its search set.
 
-Imports that cannot resolve statically are then classified:
+An import that does not resolve statically is put in one of these buckets
+(the gate's own decision kinds):
 
-  * runtime-covered  -- PyKexBoot's load-time import rewrite (KxBase.dll +
-    PyKexBoot.dll present in the tree root) substitutes the descriptor at
-    load time; verified against the tree's real Kx*.dll export tables.
-    Pass --static-only to disable this model.
-  * optional-absent  -- the provider DLL is an optional vendor runtime
-    (MPI, MATLAB engine, solver SDKs, debug CRT, Qt5 add-ons the PyQt5
-    wheel never shipped, ...) that is absent everywhere; the feature is
-    dead on stock Windows too, so it is not a Win7 defect.
-  * bootstrap        -- the provider DLL exists elsewhere in the tree and
-    is loaded by the package's own ctypes/add_dll_directory bootstrap
-    (e.g. shapely.libs), invisible to the OS loader's static view.
+  * runtime-covered        -- PyKexBoot's load-time import rewrite substitutes
+    the descriptor in memory (KxBase.dll + PyKexBoot.dll present in the tree
+    root); verified against the tree's real Kx*.dll export tables, per function.
+  * static-jobs            -- resolvable, but only by changing the file: a
+    whole-descriptor retarget to a Kx*.dll, a per-function IAT redirect, or a
+    vendored copy.  With the runtime layer installed this is what .exe images
+    get at pack time; ``--static-only`` reports it for everything, which is the
+    honest measure of what the static layer alone would have to do.
+  * vendored-in-tree       -- the provider DLL ships elsewhere in the tree and
+    is reached through the package's own ctypes/add_dll_directory bootstrap
+    (the shapely.libs case), invisible to the OS loader's static view.
+  * optional-absent        -- the provider is an optional vendor runtime (MPI,
+    MATLAB engine, solver SDKs, debug CRT, Qt5 add-ons the PyQt5 wheel never
+    shipped, ...): the feature is dead on stock Windows too, so it is not a
+    Win7 defect.
+  * pack-covered           -- covered by a file the pack itself deploys
+    (api-ms-win-crt-*, vcruntime/msvcp, Kx*, tree-root DLLs).
 
-Only imports failing all of the above count as failures.
+Only imports that land in none of these count as failures.
 
 Additionally reports (as warnings, not failures) images whose PE header
 declares OS/subsystem version > 6.1: they would trip the CreateProcessInternalW
@@ -50,70 +59,13 @@ for _m in [m for m in list(sys.modules)
            if m == "pywin7gate" or m.startswith("pywin7gate.")]:
     del sys.modules[_m]
 
-from pywin7gate import pe as pemod                            # noqa: E402
-from pywin7gate import fixers                                 # noqa: E402
+from pywin7gate import gate as gate_mod                       # noqa: E402
 
 BIN_EXT = (".exe", ".dll", ".pyd")
-
-# Optional third-party provider DLLs that are legitimately absent from the
-# tree: the importing module is an optional backend/plugin that is equally
-# dead on a stock Windows box without the vendor runtime (MPI redists,
-# MATLAB engine, commercial solver SDKs, debug CRTs, Qt5 add-on modules the
-# PyQt5 wheel itself does not ship, numba's optional TBB pool, ...).
-OPTIONAL_PROVIDERS = {
-    "impi.dll", "msmpi.dll", "msmpires.dll",
-    "libmx.dll", "libmat.dll", "libeng.dll",
-    "libmad.dll",
-    "msvcr120.dll", "msvcr120d.dll", "msvcp120.dll",
-    "vcruntime140d.dll", "vcruntime140_1d.dll", "ucrtbased.dll",
-    "msvcp140d.dll", "concrt140d.dll",
-    "tbb12.dll", "tbbmalloc.dll", "tbbmalloc_proxy.dll",
-    "libxprs.dll", "knitro.dll", "worhp.dll", "snopt7.dll", "cpoptimizer.dll",
-    "libhsl.dll",                                   # casadi 的 HSL MA27 插件（商业许可求解器）
-    "qt53drender.dll", "qt53dcore.dll", "qt53dextras.dll", "qt53dinput.dll",
-    "qt53dlogic.dll", "qt53dquick.dll", "qt53dquickrender.dll",
-    "qt53danimation.dll", "qt53dquickscene2d.dll",
-    "qt5webengine.dll", "qt5webenginecore.dll", "qt5webenginewidgets.dll",
-    "qt5multimediaquick.dll",
-    # netCDF4 的 HDF5 滤镜插件引用的宿主/压缩库（delvewheel 漏改名的上游
-    # 缺陷，插件在原生 Windows 上同样加载不到；缺了只是对应滤镜不可用）
-    "netcdf.dll", "hdf5.dll", "hdf5_hl.dll", "szip.dll",
-    "snappy.dll", "libbz2.dll", "zlib-ng2.dll",
-    # winpty 附带的 Win10+ ConPTY 宿主（Win7 走管道后端，从不用它）
-    "icu.dll",
-    # magika.exe 的 DirectML 推理后端（Win10 1903+；Python API 走 onnxruntime CPU）
-    "dxcore.dll", "directml.dll",
-}
-
-# 整族可选提供方（版本化命名，逐版本枚举不现实）：VTK —— pythonocc 的
-# TKIVtk 桥接模块专用，未装 VTK 时该模块在任何 OS 上都不可用。
-OPTIONAL_PROVIDER_PREFIXES = ("vtk",)
-
-
-def runtime_cover_checker(tree):
-    """Return a predicate import_rec -> bool telling whether the runtime
-    layer (PyKexBoot load-time import rewrite) resolves an import that the
-    static file layer cannot.  Active only when the tree actually carries
-    KxBase.dll + PyKexBoot.dll; otherwise everything is 'not covered'."""
-    have = (os.path.isfile(os.path.join(tree, "KxBase.dll")) and
-            os.path.isfile(os.path.join(tree, "PyKexBoot.dll")))
-    if not have:
-        return None
-    kx_index = fixers.build_kx_index(tree)
-
-    def covers(mrec):
-        tgt = fixers.find_runtime_redirect(mrec["dll"])
-        if not tgt:
-            return False
-        func = (mrec.get("func") or "").lower()
-        if not func or func.startswith("#"):
-            return True                    # ordinal import: name unknown
-        exports = kx_index.get(tgt.lower())
-        if exports is None:
-            return True                    # plain Win7 system dll target
-        return func in exports
-
-    return covers
+# decision kind -> report bucket
+RUNTIME_KINDS = ("runtime-cover",)
+JOB_KINDS = ("retarget-static", "redirect-static")
+VENDORED_KINDS = ("vendored-copy",)
 
 
 def iter_binaries(root):
@@ -136,7 +88,8 @@ def main(argv=None):
     ap.add_argument("--no-version-warn", action="store_true")
     ap.add_argument("--static-only", action="store_true",
                     help="do not model the runtime layer (PyKexBoot import "
-                         "rewrite); every import must resolve statically")
+                         "rewrite); everything coverable only by rewriting the "
+                         "file is reported as a static job")
     args = ap.parse_args(argv)
 
     if not args.tree:
@@ -148,29 +101,25 @@ def main(argv=None):
         print("error: not a directory: " + tree, file=sys.stderr)
         return 2
 
-    baseline = pemod.load_baseline()
-    extra = pemod.ExtraDllIndex([tree, os.path.join(tree, "DLLs")])
-    covers = None if args.static_only else runtime_cover_checker(tree)
-    # global binary-name index: a provider DLL that exists somewhere in the
-    # tree but is imported from elsewhere is loaded by the package's own
-    # bootstrap (ctypes / add_dll_directory), not by the OS loader -- the
-    # shapely.libs case.  Reported separately, not a failure.
-    all_names = {os.path.basename(p).lower() for p in iter_binaries(tree)}
+    ctx = gate_mod.GateContext(root=tree,
+                               sp=os.path.join(tree, "Lib", "site-packages"),
+                               runtime=False if args.static_only else None,
+                               log=lambda *a, **k: None)
+    ctx.lazy_init()
+    runtime_mode = bool(ctx.runtime)
 
     scanned = 0
     skipped_non_x64 = []
     errors = []
-    files_with_missing = []
+    failures = []                      # files with at least one blocker
     version_warnings = []
-    runtime_covered = 0
+    counts = {"runtime-covered": 0, "static-jobs": 0, "pack-covered": 0}
     optional_absent = []
-    bootstrap_resolved = []
+    vendored_in_tree = []
     for path in iter_binaries(tree):
-        extra.add_dir(os.path.dirname(path))
-        try:
-            r = pemod.scan_file(path, baseline, extra)
-        except (pemod.PEError, OSError) as e:
-            errors.append({"file": path, "error": str(e)})
+        r = gate_mod.classify_file(path, ctx)
+        if r.get("status") == "error":
+            errors.append({"file": path, "error": r["error"]})
             continue
         if r["machine"] != "x64":
             # this pack is amd64-only; x86/arm images (e.g. pip's vendored
@@ -179,23 +128,21 @@ def main(argv=None):
             skipped_non_x64.append({"file": path, "machine": r["machine"]})
             continue
         scanned += 1
-        if r["missing"]:
-            keep = []
-            for mrec in r["missing"]:
-                low = mrec["dll"].lower()
-                if covers and covers(mrec):
-                    runtime_covered += 1
-                elif (low in OPTIONAL_PROVIDERS or
-                        low.startswith(OPTIONAL_PROVIDER_PREFIXES)) and \
-                        low not in all_names:
-                    optional_absent.append({"file": path, **mrec})
-                elif low not in baseline and low in all_names:
-                    bootstrap_resolved.append({"file": path, **mrec})
-                else:
-                    keep.append(mrec)
-            r["missing"] = keep
-            if keep:
-                files_with_missing.append(r)
+        dec = r["decision"]
+        for c in dec["covers"]:
+            kind = c["kind"]
+            if kind in RUNTIME_KINDS:
+                counts["runtime-covered"] += 1
+            elif kind in JOB_KINDS:
+                counts["static-jobs"] += 1
+            elif kind in VENDORED_KINDS:
+                vendored_in_tree.append({"file": path, **c})
+            elif kind == "optional-absent":
+                optional_absent.append({"file": path, **c})
+            elif kind == "pack-covered":
+                counts["pack-covered"] += 1
+        if dec["blockers"]:
+            failures.append({"file": path, "blockers": dec["blockers"]})
         # PE-version check matters only for EXE images (CreateProcess' CPIW
         # subsystem-version check); DLLs are not version-checked on load
         if not args.no_version_warn and path.lower().endswith(".exe"):
@@ -209,29 +156,33 @@ def main(argv=None):
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as f:
             json.dump({"tree": tree, "scanned": scanned,
-                       "files_with_missing": files_with_missing,
-                       "runtime_covered_imports": runtime_covered,
+                       "runtime_layer": runtime_mode,
+                       "files_with_blockers": failures,
+                       "runtime_covered_imports": counts["runtime-covered"],
+                       "static_jobs": counts["static-jobs"],
+                       "pack_covered_imports": counts["pack-covered"],
                        "optional_absent_imports": optional_absent,
-                       "bootstrap_resolved_imports": bootstrap_resolved,
+                       "vendored_in_tree_imports": vendored_in_tree,
                        "version_warnings": version_warnings,
                        "skipped_non_x64": skipped_non_x64,
                        "errors": errors}, f, indent=1, ensure_ascii=False)
 
     if not args.quiet:
         print("tree:    ", tree)
-        print("scanned: ", scanned, "binaries")
-        if files_with_missing:
+        print("scanned: ", scanned, "binaries",
+              "(runtime layer modelled)" if runtime_mode
+              else "(static-only model)")
+        if failures:
             print("\nUNRESOLVABLE ON BARE WIN7 SP1:")
-            for r in files_with_missing[:args.max_report]:
-                rel = os.path.relpath(r["file"], tree)
-                by_dll = {}
-                for mrec in r["missing"]:
-                    by_dll.setdefault(mrec["dll"], set()).add(mrec["func"])
-                for dll, funcs in sorted(by_dll.items()):
-                    print("  %s: %s!%s" % (rel, dll, "/".join(sorted(funcs))))
-            if len(files_with_missing) > args.max_report:
+            for fr in failures[:args.max_report]:
+                rel = os.path.relpath(fr["file"], tree)
+                for b in fr["blockers"]:
+                    print("  %s: %s!%s  [%s] %s" %
+                          (rel, b["dll"], "/".join(b["funcs"][:6]),
+                           b["kind"], b["note"]))
+            if len(failures) > args.max_report:
                 print("  ... and %d more files" %
-                      (len(files_with_missing) - args.max_report))
+                      (len(failures) - args.max_report))
         if version_warnings:
             print("\nPE version warnings (>6.1; need KxBase CPIW bypass):")
             for w in version_warnings[:args.max_report]:
@@ -249,38 +200,39 @@ def main(argv=None):
             for s in skipped_non_x64[:10]:
                 print("  %s (%s)" % (os.path.relpath(s["file"], tree),
                                      s["machine"]))
-        if runtime_covered:
+        if counts["runtime-covered"]:
             print("\nruntime-covered imports (PyKexBoot rewrites them at "
-                  "load): %d" % runtime_covered)
-        if optional_absent:
-            print("\noptional providers absent (feature equally dead on "
-                  "stock Windows; not a Win7 defect): %d" %
-                  len(optional_absent))
+                  "load): %d" % counts["runtime-covered"])
+        if counts["static-jobs"]:
+            print("\nstatic jobs the gate would apply to a file (retarget / "
+                  "IAT redirect): %d" % counts["static-jobs"])
+        if counts["pack-covered"]:
+            print("covered by a file the pack deploys: %d"
+                  % counts["pack-covered"])
+        for label, items in (("optional providers absent (feature equally "
+                             "dead on stock Windows; not a Win7 defect)",
+                             optional_absent),
+                            ("provider ships elsewhere in this tree (package "
+                             "bootstrap: ctypes / os.add_dll_directory)",
+                             vendored_in_tree)):
+            if not items:
+                continue
+            print("\n%s: %d" % (label, len(items)))
             by = {}
-            for o in optional_absent:
+            for o in items:
                 by.setdefault(o["dll"].lower(), set()).add(o["file"])
             for dll, fs in sorted(by.items()):
                 print("  %s  <- %d file(s), e.g. %s" %
                       (dll, len(fs),
                        os.path.relpath(sorted(fs)[0], tree)))
-        if bootstrap_resolved:
-            print("\npackage-bootstrap resolved (provider ships elsewhere "
-                  "in tree, loaded via ctypes/add_dll_directory): %d" %
-                  len(bootstrap_resolved))
-            by = {}
-            for o in bootstrap_resolved:
-                by.setdefault(o["dll"].lower(), set()).add(o["file"])
-            for dll, fs in sorted(by.items()):
-                print("  %s  <- %d file(s), e.g. %s" %
-                      (dll, len(fs),
-                       os.path.relpath(sorted(fs)[0], tree)))
-    print("summary: scanned=%d missing=%d runtime-covered=%d "
-          "optional-absent=%d bootstrap=%d version-warn=%d "
+    print("summary: scanned=%d missing=%d runtime-covered=%d static-jobs=%d "
+          "pack-covered=%d optional-absent=%d vendored=%d version-warn=%d "
           "skipped-non-x64=%d errors=%d" %
-          (scanned, len(files_with_missing), runtime_covered,
-           len(optional_absent), len(bootstrap_resolved),
-           len(version_warnings), len(skipped_non_x64), len(errors)))
-    return 1 if files_with_missing or errors else 0
+          (scanned, len(failures), counts["runtime-covered"],
+           counts["static-jobs"], counts["pack-covered"], len(optional_absent),
+           len(vendored_in_tree), len(version_warnings), len(skipped_non_x64),
+           len(errors)))
+    return 1 if failures or errors else 0
 
 
 if __name__ == "__main__":

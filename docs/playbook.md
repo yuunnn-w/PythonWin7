@@ -54,10 +54,12 @@ user = false
 | `pyinstaller` | Win7 必须 `<6`（6 起官方弃 Win7），锁版本安装 |
 | `numba` 生态 | numba 卡 numpy 上限（如 numba 0.62 要 numpy ≤2.3）；装完把 numpy/pandas/numba/sklearn 的版本组合核对回互相兼容 |
 | 批量 resolve 把某包回退到古董版 | 装完后单独 `-U` 一次，再核对其连带升级的依赖 |
-| `torch` / `torchaudio` | PyPI 的 Windows wheel 即 CPU 版，直接装即可；torchaudio 已停版（停在 2.11.x），与新 torch 可共存导入，深度使用有 ABI 风险时用 librosa/soundfile 替代；**不要**用 download.pytorch.org 索引（版本滞后易错位） |
+| `torch` / `torchvision` / `torchaudio` | 直接走 PyPI：Windows 的 `win_amd64` wheel 就是 CPU 构建（实测 `torch-2.15.0-cp312-cp312-win_amd64.whl` 里 `torch/lib` 只有 `torch_cpu.dll` 等 31 个文件，没有 cuDNN/cuBLAS/cudart；依赖里没有 `nvidia-*`；`torch.__version__` 自己写着 `2.15.0+cpu`）。不需要 `--extra-index-url download.pytorch.org/whl/cpu`，也就不需要 `+cpu` 这种本地版本号 —— 少一个索引，装出来的树与锁定就能逐条对上。核对方法：看 `Lib\site-packages	orch\lib` 里有没有 `cud*.dll` |
 | 新 wheel 引用 `vcruntime140_threads.dll` | 官方 CPython 树不带此文件；build_pack 已从 `assets/msvc-redist/` 自带进树根，老树手工补拷再 `fix-all` |
 | wheel 自带哈希改名 CRT（`msvcp140-xxxx.dll`） | 门禁可能误报缺符号，属解析器已知限制；该 DLL 就是改名版官方 CRT，有树内 UCRT 即可加载 |
-| 无新版 wheel 的包 / PyPI 不存在的包名 | 生态滞后或名字错误属客观缺口，跳过并用同类库兜底（示例：`pyqt5-tools` 只有 cp35~cp38 wheel、`sfepy` Windows 下编译失败、`pyfatigue`/`pyoptsparse` 包名不存在） |
+| 无新版 wheel 的包 / PyPI 不存在的包名 | 生态滞后或名字错误属客观缺口，跳过并用同类库兜底（示例：`sfepy` Windows 下编译失败、`pyfatigue`/`pyoptsparse` 包名不存在） |
+| 换版本后树里多出旧版本的 vendored 二进制 | `--exact` 只保证**包集合**与锁定一致，不保证**文件**一致：包 A 从 9.7.2 换到 9.6.2 后，`A.libs` 与包目录里带版本号的旧文件（`viskores_cont-9.7.2.dll`、`vtkFiltersCore-9.2-<hash>.dll`）不会被删除，而它们引用的是已经不存在的哈希名 —— `scan_tree` 因此报出一批假缺口（实测 123 个）。做法：要么从干净的 site-packages 装起，要么按 `scan_tree` 报出的文件名把这批残留删掉再复检 |
+| `pyqt5-tools` / `qt5-tools` / `qt5-applications` | 能装（5.15.11.4.0 有 wheel），但它们只是 Designer/Linguist 工具，附带约 2 GB 的 Qt5 工具二进制，其中 `qt5_applications\Qt\bin\vccorlib140.dll` 需要 Win7 与 KxCom 都没有的 WinRT 导出；本项目的发布清单已移除（见 docs/packages.md「明确不装」）。PyQt5 本体保留 |
 
 ## 4. 老包对新依赖的源码补丁（范例：acoustics）
 
@@ -85,16 +87,14 @@ except ImportError:  # scipy>=1.15
 jupyterlab 每次启动会用 `which("node")` 沿 PATH 找 node 跑 yarn/node 版本探测；目标机
 PATH 里的外部 node.exe（现代 Node 需 Win8+，常见于装有 Anaconda 的机器）在裸 Win7 上
 加载失败会弹模态框并把 `check_output` 挂住。`build_pack` step 9 自动给
-`site-packages\jupyterlab\commands.py` 打进以下补丁（幂等，jupyterlab 缺席则跳过）：
-插入两个辅助函数，并用 SetErrorMode 包住 `_node_check` 与 `_yarn_config` 的探测调用
-——错误模式被子进程继承，加载器失败静默化，函数照走原异常分支返回空配置。jupyter
-lab 运行本身不依赖 node（仅构建扩展用），空配置无副作用。
+`site-packages\jupyterlab\commands.py` 追加下面这段（幂等，jupyterlab 缺席或缺这两个
+函数则跳过并告警）：错误模式被子进程继承，所以只要把两个探测函数包起来，加载器失败就
+静默化，函数照走原来的异常分支返回空配置。jupyter lab 运行本身不依赖 node（只有构建
+扩展才用），空配置无副作用。
 
 ```python
-def _suppress_loader_popups():
-    """On Windows, keep a broken child process (e.g. a Win8+-only node.exe
-    found on PATH) from popping a modal loader dialog; the error mode is
-    inherited by the child.  Returns the previous mode, else None."""
+def _pyw7_suppress_loader_popups():
+    import os
     if os.name != "nt":
         return None
     import ctypes
@@ -105,29 +105,31 @@ def _suppress_loader_popups():
         SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX)
 
 
-def _restore_error_mode(prev):
+def _pyw7_restore_error_mode(prev):
     if prev is not None:
         import ctypes
         ctypes.windll.kernel32.SetErrorMode(prev)
-```
 
-`_yarn_config` 改造示意（`_node_check` 同理，try 体内再嵌一层 try/finally 恢复错误
-模式）：
 
-```python
-    _em = _suppress_loader_popups()
+_pyw7_orig_node_check = _node_check
+
+
+def _node_check(*_pyw7_args, **_pyw7_kw):
+    _pyw7_em = _pyw7_suppress_loader_popups()
     try:
-        output_binary = subprocess.check_output(
-            [node, YARN_PATH, "config", "--json"], stderr=subprocess.PIPE, cwd=HERE)
-        ...
-    except Exception as e:
-        logger.error(f"Fail to get yarn configuration. {e!s}")
+        return _pyw7_orig_node_check(*_pyw7_args, **_pyw7_kw)
     finally:
-        _restore_error_mode(_em)
+        _pyw7_restore_error_mode(_pyw7_em)
+
+# _yarn_config 同样包一层，这里省略
 ```
 
-若 jupyterlab 大版本内部结构漂移导致自动补丁锚点失配，build_pack 会打印告警并跳过，
-按上码手工补即可。同一手法适用于任何"拉起外部 Win8+ 进程探测"的包。
+**做法上的一个教训**（这一版就是被它咬到的）：0.1.0 的补丁是往 `_node_check` /
+`_yarn_config` 的函数体里插 `try/finally`，靠四段上游代码原文当锚点。jupyterlab 从
+4.6.7 升到 4.7.0 时函数签名加了类型标注，锚点失配，补丁静默地不再施加（build_pack 会
+告警）。现在改成在模块末尾重绑这两个名字：调用点都是运行时按模块全局名查找，所以包裹
+与上游函数体长什么样无关，升级不再需要改补丁。同一手法适用于任何"拉起外部 Win8+ 进程
+探测"的包 —— 能包在外面的就不要伸进别人的函数体里。
 
 ## 5. conda 独有资产移植（范例：pythonocc-core）
 

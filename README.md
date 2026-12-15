@@ -1,8 +1,8 @@
 # PythonWin7
 
-让**官方 CPython（x64）**在**裸 Windows 7 SP1** 上运行的开源工具集：目标机不打任何 KB 补丁、不装任何软件、无需管理员权限、不写注册表 / system32，改造后的 Python 树自包含、可整体打包分发。一条工具链覆盖 **Python 3.9 ~ 3.14+**（含 3.13t/3.14t free-threaded 变体）：
+让**官方 CPython（x64）**在**裸 Windows 7 SP1** 上运行的开源工具集：目标机不打任何 KB 补丁、不装任何软件、无需管理员权限、不写注册表 / system32，改造后的 Python 树自包含、可整体打包分发。一条工具链覆盖 **Python 3.9 ~ 3.15**（含 3.13t/3.14t/3.15t free-threaded 变体）：
 
-- **3.12 ~ 3.14+**：官方已放弃 Win7，本工具集恢复支持；
+- **3.12 ~ 3.15**：官方已放弃 Win7，本工具集恢复支持；
 - **3.9 ~ 3.11**：官方本支持 Win7，但要求目标机安装 KB2999226（UCRT）。本工具集把 UCRT 文件集树内私有化，**免掉这个前提**，并为未来安装的第三方wheel（可能带 Win8+ 导入）加上运行时保险；
 - 覆盖 `pip install` 进来的 wheel 自带二进制（numpy、cryptography 等）：加载期运行时改写 + 安装期门禁扫描双保险。
 
@@ -24,9 +24,9 @@
   │
   ├─ 1. 静态文件层（所有版本的根基）KB2999226 UCRT（ucrtbase.dll + 23 个 api-ms-*.dll）、vcruntime140*、msvcp140* 复制进树根 —— 应用目录优先于 system32，loader 直接解析，不依赖目标机安装任何补丁。
   │
-  ├─ 2. 引导 IAT 补丁（核心 DLL 按需最小化，扫描驱动）python3XX.dll 里 Win7 上无法解析的导入被离线重定向到 KxBase.dll（3.14.x 为 2 条：AddDllDirectory/RemoveDllDirectory；3.12.0 为 7 条：再加 CopyFile2/Pss*×3 与 core-path 整描述符换名）。必要性：注入发生在进程创建之后，主 exe 依赖树的导入快照先于注入完成，核心 DLL 的这些导入必须静态修 —— 但它是"引导"，不是逐二进制修补的主路线。原件保留为 *.pyw7bak。
+  ├─ 2. 引导 IAT 补丁（核心 DLL 按需最小化，扫描驱动）python3XX.dll 里 Win7 上无法解析的导入被离线重定向到 KxBase.dll。实测数量（同一台机器、同一份基线）：3.12.10 是 8 处、3.15.3 是 10 处、3.14.x 是 2 处 —— 只能扫，不能按版本猜。必要性：核心 DLL 的导入快照发生在任何运行时 hook 能介入之前（直接运行 python3XX.exe 时更是如此），这些导入必须静态修 —— 但它是"引导"，不是逐二进制修补的主路线。原件保留为 *.pyw7bak。
   │
-  ├─ 3. 运行时层（主路线核心；默认启用，--no-launcher 可关）PyKexLdr 启动器顶替入口 exe（python.exe/pythonw.exe/pythonX.Yt.exe），挂起创建真解释器进程并注入 KexDll.dll + PyKexBoot.dll：
+  ├─ 3. 运行时层（主路线核心；默认启用，--no-launcher 可关）PyKexLdr 启动器顶替入口 exe（python.exe/pythonw.exe/pythonX.Yt.exe），在**自己进程内**依次 LoadLibrary KexDll.dll → PyKexBoot.dll → 解释器 DLL（python3XX.dll），再调用解释器 DLL 导出的 `Py_Main(argc, argv)`（原来的 python3XX.exe 做的全部事情就是这些）：
   │  • NtCreateUserProcess hook + watcher 线程 → 同套注入递归传播到所有后代进程（pip、f2py、multiprocessing spawn、os.system 链）；
   │  • NtMapViewOfSection hook → 每个后加载的 PE 映像（任何 wheel 的.pyd/.dll）在导入快照前被内存改写导入描述符：kernel32/ntdll/user32/advapi32/api-ms-win-* 等 167 条名字按 VxKex redirects 表换成 Kx*.dll（Kx* 转发宿主 DLL 全部表面 + 补齐 Win8+ 实现）。结果：wheel 里的 pyd **不需要逐文件修**就能在 Win7 上加载。
   │
@@ -112,13 +112,13 @@ rem *.pyw7bak 备份保留）
 运行时层需要的预编译组件（`runtime/`）与全部第三方资产（`assets/`、`third_party/`）
 均已随仓库附带；只有重编 C 组件或替换资产来源时才需要 VS2022 / 额外下载。
 
-### 改造后树的布局（以 3.14 为例）
+### 改造后树的布局（以本仓库的 3.15 发布树为例；带 `t` 的行只在 free-threaded 树里出现）
 
 ```text
-Python314\
-├─ python.exe / pythonw.exe / python3.14t.exe / pythonw3.14t.exe   ← PyKexLdr 变体
-├─ python314.exe / pythonw314.exe / python314t.exe / pythonw314t.exe ← 真解释器（改名）
-├─ python314.dll / python314t.dll        ← 引导 IAT 已补丁（+.pyw7bak 备份）
+Python315\
+├─ python.exe / pythonw.exe              ← PyKexLdr 变体（free-threaded 树里还有 python3.15t.exe / pythonw3.15t.exe）
+├─ python315.exe / pythonw315.exe       ← 真解释器（改名）
+├─ python315.dll                       ← 引导 IAT 已补丁（+.pyw7bak 备份）
 ├─ PyKexBoot.dll / KexDll.dll / KxBase.dll + 11 个 Kx*.dll
 ├─ PyKexExe.exe / PyKexExeW.exe          ← shim stub 母本（供后续装包转换用）
 ├─ ucrtbase.dll + 23 个 api-ms-win-*.dll（KB2999226 官方件）
@@ -164,12 +164,11 @@ rem status             打印清单状态汇总
 
 需要成批装包时可直接使用仓库自带的推荐清单：按用途分类的完整清单（含标记说明、
 版本约束与 pythonocc-core 等特殊通道）见 **[docs/packages.md](docs/packages.md)**，
-机器可读版本为 `examples/requirements.txt`（PyTorch CPU 三件套另见
-`examples/requirements-torch-cpu.txt`）。在开发机、仓库目录下执行：
+机器可读版本为 `examples/requirements.txt`（含 PyTorch 三件套 —— PyPI 上的
+Windows wheel 就是 CPU 构建，不需要额外的 CPU 索引）。在开发机、仓库目录下执行：
 
 ```bat
 %PYDIR%\python.exe -m pywin7gate pip install -r examples\requirements.txt
-%PYDIR%\python.exe -m pywin7gate pip install -r examples\requirements-torch-cpu.txt
 ```
 
 清单中 ⚠️/❗ 标记的条目与外部组件（ffmpeg、Tesseract、Graphviz 等）需按该文档
@@ -205,7 +204,7 @@ stub 运行时按**自身相对位置**解析解释器（先试同级 `python[w]
 | `PYW7DEBUG=1` | 运行时层向 `%TEMP%\pykexboot-dbg.log` 写低频事件日志（子进程创建、注入结果、导入改写） |
 | `PYW7HOOK=0` | 关闭加载期导入改写 hook（隔离改写引擎问题） |
 | `PYW7GATE=1` | 启用门禁（sitecustomize + audit hook；默认关闭，打包审计用） |
-| `PYW7ISOLATE=0` | 关闭 sitecustomize 的进程内环境隔离（PATH/sys.path 清洗、user site 关闭、CONDA_*/VIRTUAL_ENV 清除）；启动器的 PYTHONHOME/PYTHONPATH 清除为启动完整性保底、不可关 |
+| `PYW7ISOLATE=0` | 关闭 sitecustomize 的进程内环境隔离（PATH/sys.path 清洗、user site 关闭、CONDA_*/VIRTUAL_ENV 清除，以及 venv Scripts 的 shim 兜底）；启动器的 PYTHONHOME/PYTHONPATH 清除为启动完整性保底、不可关 |
 
 ## 验证
 
@@ -217,7 +216,7 @@ stub 运行时按**自身相对位置**解析解释器（先试同级 `python[w]
 ```
 
 - 分组与通过标准见 **[docs/testing.md](docs/testing.md)**；
-- 该套件在官方 3.14.7（普通 + free-threaded）与 3.12.0 树上全部通过；未列明版本的引导补丁条数与行为以 `--dry-run` 输出为准；
+- 本仓库 0.2.0 的两棵发布树（官方 3.12.10 与 3.15.3）在开发机上按默认分组全部通过（0.1.0 曾在 3.14.7 / 3.14.7t / 3.12.0 上通过）；具体数字见 `CHANGELOG.md` 的「验证记录」；未列明版本的引导补丁条数与行为以 `--dry-run` 输出为准；
 - 在真实 Win7 SP1 机器上的验证清单同样见 docs/testing.md——发布前的打包流程要求至少在目标环境跑过一遍。
 
 ## 版本差异矩阵（扫描驱动，无需手工指定）
@@ -226,9 +225,10 @@ stub 运行时按**自身相对位置**解析解释器（先试同级 `python[w]
 |---|---|---|---|
 | 3.9 / 3.10 | 有（需 KB2999226） | 静态文件层私有化 UCRT；引导补丁预期 0 条 | venv 复制式（getpath.c 时代，无 `__PYVENV_LAUNCHER__`），链路未在 Win7 实机验证过 |
 | 3.11 | 有（需 KB2999226） | 同上 | getpath.py 起支持 `__PYVENV_LAUNCHER__` |
-| 3.12 | 无 | + 引导补丁 + 运行时层；**3.12.0 需要 7 条**：AddDllDirectory/RemoveDllDirectory/CopyFile2/PssCaptureSnapshot/PssQuerySnapshot/PssFreeSnapshot 重定向到 KxBase + `api-ms-win-core-path-l1-1-0.dll` 整描述符换名（3.12 树内不带此文件，3.14 起官方自带） | OpenSSL 3.x（3.9-3.11 为 1.1），SSL 表面变化由文件层覆盖 |
-| 3.13 | 无 | 同上（引导补丁条数扫描定） | venv 重定向器改名为 `venvlauncher*.exe`，其静态导入 api-ms-win-core-path-l1-1-0.dll 在裸 Win7 起不来，build_pack 会将其替换为 PyKexLdr（原件存 `Lib\venv\pyw7bak\`）；3.12 及更早的重定向器（`Lib\venv\scripts\nt\python.exe`）通过 Win7 基线扫描，无需替换 |
+| 3.12 | 无 | + 引导补丁 + 运行时层。实测 3.12.10 的 `python312.dll` 有 **8 处**裸 Win7 不可解析导入：`KERNEL32` 的 AddDllDirectory/RemoveDllDirectory/CopyFile2/PssCaptureSnapshot/PssQuerySnapshot/PssFreeSnapshot，加 `api-ms-win-core-path-l1-1-0.dll` 的 PathCchCombineEx/PathCchSkipRoot（该 api-set 文件 3.12 树内不带，3.14 起官方自带）；打完补丁再扫是 0 处 | OpenSSL 3.x（3.9-3.11 为 1.1），SSL 表面变化由文件层覆盖 |
+| 3.13 | 无 | 同上（引导缺口逐条扫描定） | venv 重定向器改名为 `venvlauncher*.exe`，其静态导入 api-ms-win-core-path-l1-1-0.dll 在裸 Win7 起不来，build_pack 会将其替换为 PyKexLdr（原件存 `Lib\venv\pyw7bak\`）；3.12 及更早的重定向器（`Lib\venv\scripts\nt\python.exe`）通过 Win7 基线扫描，无需替换 |
 | 3.14 / 3.14t | 无 | 引导补丁 2 条（AddDllDirectory/RemoveDllDirectory）×2 变体 | free-threaded（t）变体自动识别、独立处理；venv redirector 替换同上 |
+| 3.15 / 3.15t | 无 | 实测 3.15.3 的 `python315.dll` 有 **10 处**：3.12 那 8 处 + `GetCurrentThreadStackLimits`、`GetSystemTimePreciseAsFileTime` 两个 kernel32 函数；同样是扫描驱动，工具代码无版本分支 | 0.2.0 的发布树之一就是 3.15.3；包侧的限制是上游 wheel 而不是本工具（见 docs/packages.md「3.15 树的实际缺口」） |
 | embeddable 任意版 | — | + 扩展 `python3XX._pth`（补 Lib、site-packages、import site） | 原 ._pth 内容进 manifest，可 --restore |
 
 > 引导补丁条数只能扫描确定，不能按版本猜（3.12.0 比 3.14 还多就是例子）。
@@ -273,7 +273,7 @@ PythonWin7\
 │   └── packages.md           ← 离线/内网推荐包清单（分类条目、兼容标记、requirements 说明）
 ├── src\
 │   ├── pywin7gate\           ← 门禁与修补引擎（随树安装到 Lib\pywin7gate）
-│   │   ├── pe.py             ← 纯 stdlib PE 解析（导入/延迟导入/导出+转发追踪）
+│   │   ├── pe.py             ← 项目唯一的 PE 解析实现（导入/延迟导入/导出+转发追踪，纯 stdlib）
 │   │   ├── iatpatch.py       ← IAT 手术：函数级重定向（donor 自动选取）+ 整描述符换名
 │   │   ├── fixers.py         ← 修复动作与运行时重定向表（RUNTIME_REDIRECT_PAIRS）
 │   │   ├── gate.py           ← 扫描→判读→修复编排 + 清单（.pywin7-gate-manifest.json）
@@ -289,11 +289,10 @@ PythonWin7\
 │   └── PyKexExe\             ← Scripts shim 可搬迁 stub（console/GUI 两变体）
 ├── tools\
 │   ├── build_pack.py         ← 一键打包/还原（扫描驱动、幂等、--dry-run/--restore）
-│   ├── pe_scan.py            ← 单文件导入表 vs Win7 基线扫描（开发机 CLI）
+│   ├── pe_scan.py            ← 单文件扫描 CLI：复用 pywin7gate.pe，可直接读原始 YY-Thunks 基线
 │   ├── scan_tree.py          ← 整树静态验收扫描
 │   ├── iat_patch.py          ← IAT 重定向 CLI（含 --show/--restore/--donor）
 │   ├── make_baseline.py      ← YY-Thunks 数据库 → 随树 JSON 基线
-│   ├── make_stub_bats.py     ← Scripts\*.exe → 相对路径 .bat 包装
 │   └── extract_kb2999226.py  ← 从 .msu 解出 UCRT 文件集（不安装 KB）
 ├── tests\
 │   ├── test_win7_tree.py     ← G0–G5+S 验收套件（开发机与 Win7 目标机通用）
@@ -313,7 +312,7 @@ PythonWin7\
 - Kx*.dll 的覆盖是"语法级"的（导出表对齐），非语义级保证：个别 VxKex 实现自身有缺陷（已知：VxKex-NEXT 1.2.3.2462 的 `KxBase!GetThreadDescription` 上游实现有栈损坏 bug；`Get/SetThreadDescription` 这类依赖 Win10 1607+ 原语的 API 在裸 Win7 上本来也无法实现）。命中的包会在门禁或运行期暴露，已知缺陷列表见 `docs/design.md` §5.4。
 - 动态 `GetProcAddress` 查 Win8+ API 是静态扫描盲区（CPython 对老系统普遍有版本守卫，实际命中概率低），只能靠 Win7 目标机实测暴露，见 `docs/testing.md` 的验证指南。
 - KxBase 的 AddDllDirectory 模拟不改真 loader 搜索路径——受害场景（delvewheel 包靠 `os.add_dll_directory` 加载 vendored DLL）由门禁的 vendored 摊平静态化解。
-- 运行时层依赖远程注入（VirtualAllocEx + CreateRemoteThread），**杀软/EDR 可能拦截或告警**；这是该技术路线的固有特征，部署前请在目标环境的杀软策略下实测。纯静态回退路线（`--no-vxkex`）不用任何注入。
+- 入口进程不再被远程注入（启动器在自己进程内 LoadLibrary）；运行时层传播到非启动器子进程（cmd.exe、python3XX.exe 等）时仍用 VirtualAllocEx + CreateRemoteThread，**杀软/EDR 可能拦截或告警**；这是该技术路线的固有特征，部署前请在目标环境的杀软策略下实测。纯静态回退路线（`--no-vxkex`）不用任何注入。
 - 调用方自求 CREATE_SUSPENDED 的子进程不注入（文档化降级场景，实践中极少）。
 - 3.9/3.10 的 venv 链路（getpath.c 时代，无 `__PYVENV_LAUNCHER__`）未在 Win7 实机验证过，属已知边界。
 
@@ -341,7 +340,7 @@ PythonWin7\
 | 工具（build_pack 等）在已改造树的 python 下跑出旧行为 | 该树 sitecustomize 预装了树内旧版 pywin7gate | 工具已内置模块逐出（强制用仓库代码）；自定义脚本请同样处理或直接换解释器 |
 | 目标机上自己设的 PYTHONPATH 不生效 / 想临时关掉隔离 | 隔离层设计使然：启动器在解释器启动前清除 PYTHONHOME/PYTHONPATH（Python 侧无法自救），sitecustomize 再清洗 PATH/sys.path | 让自定义目录进 sys.path 请用 `.pth` 文件（放进 `Lib\site-packages\`，每行一个路径）；调试期可用 `PYW7ISOLATE=0` 关掉进程内一半（PATH/sys.path 清洗、user site 关闭与 CONDA_*/VIRTUAL_ENV 清除），启动器的 PYTHONHOME/PYTHONPATH 清除为启动完整性保底、不可关 |
 
-## 升级与换版本流程（3.9–3.14+）
+## 升级与换版本流程（3.9–3.15+）
 
 工具链扫描驱动、无版本硬编码，换树即换目标：
 

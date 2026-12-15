@@ -31,11 +31,52 @@ import argparse
 import json
 import os
 import shutil
+import atexit
 import subprocess
 import sys
 import tempfile
 
+_TMPS = []
+
+
+def _mktmp(*a, **kw):
+    """tempfile.mkdtemp that the suite removes when it exits.  Set
+    PYW7_KEEP_TMP=1 to keep the scratch dirs (looking at a failed probe)."""
+    d = tempfile.mkdtemp(*a, **kw)
+    _TMPS.append(d)
+    return d
+
+
+def _cleanup_tmps():
+    if os.environ.get("PYW7_KEEP_TMP"):
+        return
+    for d in _TMPS:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+atexit.register(_cleanup_tmps)
+
 RESULTS = []
+
+# NT statuses: "the probe process died" is a different fact from "the check
+# failed", and conflating them hid P1 behind this suite (issue report P6).
+CRASH_CODES = {
+    -1073741819: "0xC0000005 STATUS_ACCESS_VIOLATION",
+    3221225477: "0xC0000005 STATUS_ACCESS_VIOLATION",
+    -1073741818: "0xC0000006 STATUS_IN_PAGE_ERROR",
+    -1073740940: "0xC0000074 STATUS_UNHANDLED_EXCEPTION",
+    -1073741701: "0xC000007B STATUS_ENTRYPOINT_NOT_FOUND",
+    -1073741502: "0xC000012D STATUS_NO_MEMORY",
+}
+
+
+def probe_note(p, text=""):
+    """Detail string that never confuses a dead probe with a failed check."""
+    if p.returncode in CRASH_CODES:
+        return "probe process CRASHED with %s (rc=%d)%s" % (
+            CRASH_CODES[p.returncode], p.returncode,
+            ("; " + text) if text else "")
+    return text or ("no output (rc=%d)" % p.returncode)
 
 
 def record(name, ok, detail=""):
@@ -55,7 +96,7 @@ def main():
         print("python.exe not found in tree")
         return 2
 
-    fake = tempfile.mkdtemp(prefix="pyw7fakeconda_")
+    fake = _mktmp(prefix="pyw7fakeconda_")
     os.makedirs(os.path.join(fake, "Scripts"))
     for f in ("python.exe", "pythonw.exe"):
         with open(os.path.join(fake, f), "wb") as fh:
@@ -94,8 +135,20 @@ print("RESULT " + json.dumps(out))
 """
     p = subprocess.run([py, "-c", code], env=env, capture_output=True,
                        text=True, timeout=180)
-    if p.returncode or "RESULT " not in p.stdout:
-        print("probe failed:", p.stderr[-400:])
+    if "RESULT " not in p.stdout:
+        # A probe that produced no verdict is not a failed assertion: say which
+        # of the two happened (issue report P6 -- the two were conflated).
+        why = "child produced no RESULT line"
+        if p.returncode in CRASH_CODES:
+            why = "child CRASHED with %s (rc=%d)" % (
+                CRASH_CODES[p.returncode], p.returncode)
+        elif p.returncode:
+            why = "child exited rc=%d" % p.returncode
+        print("probe failed: %s" % why)
+        if p.stderr:
+            print("  child stderr:", p.stderr[-400:])
+        else:
+            print("  (empty stderr: nothing was asserted)")
         return 2
     res = json.loads(p.stdout.strip().split("RESULT ", 1)[1])
     low_tree = tree.lower()
@@ -132,27 +185,30 @@ print("RESULT " + json.dumps(out))
     p2 = subprocess.run([py, "-c", code2], env=env, capture_output=True,
                         text=True, timeout=180)
     record("I5 grandchild inherits scrubbed PATH",
-           "GC_FAKE False" in p2.stdout, p2.stdout.strip()[-60:])
+           "GC_FAKE False" in p2.stdout,
+           probe_note(p2, p2.stdout.strip()[-60:]))
 
-    fakehome = tempfile.mkdtemp(prefix="pyw7home_")
+    fakehome = _mktmp(prefix="pyw7home_")
     env2 = dict(env)
     env2["PYTHONHOME"] = fakehome
     p3 = subprocess.run([py, "-c", "import sys; print('BOOT OK')"],
                         env=env2, capture_output=True, text=True, timeout=180)
     record("I6 boots with hostile PYTHONHOME",
            p3.returncode == 0 and "BOOT OK" in p3.stdout,
-           (p3.stdout.strip() or p3.stderr.strip()[-160:]))
+           probe_note(p3, p3.stdout.strip() or p3.stderr.strip()[-160:]))
 
-    shadow = tempfile.mkdtemp(prefix="pyw7shadow_")
+    shadow = _mktmp(prefix="pyw7shadow_")
     with open(os.path.join(shadow, "pyw7shadow.py"), "w") as fh:
         fh.write("X = 1\n")
     env3 = dict(env)
     env3["PYTHONPATH"] = shadow
     p4 = subprocess.run([py, "-c", "import pyw7shadow"], env=env3,
                         capture_output=True, text=True, timeout=180)
+    i7_detail = probe_note(p4, p4.stderr.strip().splitlines()[-1]
+                           if p4.stderr else "")
     record("I7 PYTHONPATH shadow module NOT importable",
-           p4.returncode != 0 and "pyw7shadow" in p4.stderr,
-           p4.stderr.strip().splitlines()[-1] if p4.stderr else "")
+           p4.returncode not in CRASH_CODES and p4.returncode != 0 and
+           "pyw7shadow" in p4.stderr, i7_detail)
 
     shutil.rmtree(fake, ignore_errors=True)
     shutil.rmtree(fakehome, ignore_errors=True)

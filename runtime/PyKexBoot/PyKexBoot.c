@@ -21,6 +21,14 @@
 //      asked for CREATE_SUSPENDED keep their semantics (kernel32's
 //      CreateProcessInternalW balances the forced suspension on the normal
 //      path).  WOW64 (32-bit) children are skipped -- this build is x64-only.
+//      Two guards keep the deferred injection from racing with a child's
+//      lifetime: a child that is itself an entry launcher (PyKexLdr /
+//      PyKexExe / venv redirector -- the dotted python*.exe names) is not
+//      scheduled, because since 0.2.0 a launcher runs the interpreter in its
+//      own process and loads KexDll/PyKexBoot itself; a child that already
+//      maps KexDll.dll is skipped; and a child that has begun tearing down is
+//      skipped (LoadLibrary during LdrShutdownProcess ends the child with
+//      0xC0000005, which the parent would report as the child's exit code).
 //
 //   3. Load-time import rewrite (VxKex-style): KexDll!KexHkInstallBasicHook
 //      (ntdll!NtMapViewOfSection).  Every PE image mapped into the process
@@ -52,24 +60,9 @@
 // ============================================================================
 
 #include <windows.h>
+#include "../pykex.h"
 #include <tlhelp32.h>
-
-// ---- compiler intrinsics without CRT ---------------------------------------
-#pragma function(memset)
-#pragma function(memcpy)
-void *memset(void *dst, int val, size_t n)
-{
-    volatile unsigned char *p = (volatile unsigned char *) dst;
-    while (n--) *p++ = (unsigned char) val;
-    return dst;
-}
-void *memcpy(void *dst, const void *src, size_t n)
-{
-    volatile unsigned char *d = (volatile unsigned char *) dst;
-    const volatile unsigned char *s = (const volatile unsigned char *) src;
-    while (n--) *d++ = *s++;
-    return dst;
-}
+#include <stddef.h>
 
 // ---- minimal NT declarations ------------------------------------------------
 #ifndef THREAD_CREATE_FLAGS_CREATE_SUSPENDED
@@ -252,57 +245,55 @@ static void PykexDbgA(const char *tag, const char *arg, ULONG_PTR num)
     PykexDbg(tag, arg ? w : NULL, num);
 }
 
-// ---- tiny string helpers (CRT-free) -----------------------------------------
-static char PykexLowerA(char c)
+// ----------------------------------------------------------------------------
+// Entry-stub recognition.  In a packed tree the interpreter ENTRY points are
+// PyKexLdr stubs and are the dotted names (python.exe, pythonw.exe,
+// python3.14t.exe, pythonw3.14t.exe; venv redirectors keep the names
+// venvlauncher*/venvwlauncher*), while the REAL interpreters are the undotted
+// ones (python314.exe, pythonw314t.exe).  A stub creates its interpreter with
+// CREATE_SUSPENDED and injects it before resuming it -- a clean, race-free
+// injection.  A second (watcher-driven) injection of the same child is what
+// races with a short-lived child's exit, so stubs are never propagated into
+// and never propagate themselves.
+// ----------------------------------------------------------------------------
+static BOOL PykexNameIsLauncher(const WCHAR *path)
 {
-    if (c >= 'A' && c <= 'Z') c += 32;
-    return c;
-}
+    const WCHAR *name = PykexBaseNameW(path);
+    WCHAR stem[64];
+    int i = 0, n = 0;
+    BOOL dotted = FALSE;
 
-static WCHAR PykexLowerW(WCHAR c)
-{
-    if (c >= L'A' && c <= L'Z') c += 32;
-    return c;
-}
+    if (PykexStartsWithIW(name, L"pykex") ||
+        PykexStartsWithIW(name, L"venvlauncher") ||
+        PykexStartsWithIW(name, L"venvwlauncher"))
+        return TRUE;
 
-// case-insensitive ASCII equality
-static BOOL PykexEqualsIA(const char *a, const char *b)
-{
-    while (*a && *b) {
-        if (PykexLowerA(*a) != PykexLowerA(*b)) return FALSE;
-        a++; b++;
+    if (!PykexStartsWithIW(name, L"python"))
+        return FALSE;
+    name += 6;
+    if (PykexLowerW(*name) == L'w')
+        name++;
+    while (name[i] && i < 63) { stem[i] = name[i]; i++; }
+    stem[i] = 0;
+    // strip the extension
+    n = i;
+    if (n >= 4 && PykexStartsWithIW(stem + n - 4, L".exe"))
+        stem[n - 4] = 0;
+    else if (n)
+        return FALSE;               // python* something that is not an exe
+    // "python.exe" / "pythonw.exe" -> the entry stub
+    if (!stem[0])
+        return TRUE;
+    for (i = 0; stem[i]; i++) {
+        WCHAR c = stem[i];
+        if (c == L'.') { dotted = TRUE; continue; }
+        if (!(c >= L'0' && c <= L'9') && PykexLowerW(c) != L't')
+            return FALSE;
     }
-    return *a == 0 && *b == 0;
+    // dotted stem (3.14t) = stub; digits only (314, 314t) = real interpreter
+    return dotted;
 }
 
-static BOOL PykexStartsWithIA(const char *s, const char *prefix)
-{
-    while (*prefix) {
-        if (PykexLowerA(*s) != PykexLowerA(*prefix)) return FALSE;
-        s++; prefix++;
-    }
-    return TRUE;
-}
-
-static BOOL PykexStartsWithIW(const WCHAR *s, const WCHAR *prefix)
-{
-    while (*prefix) {
-        if (PykexLowerW(*s) != PykexLowerW(*prefix)) return FALSE;
-        s++; prefix++;
-    }
-    return TRUE;
-}
-
-// case-insensitive substring search (wide)
-static BOOL PykexContainsIW(const WCHAR *haystack, const WCHAR *needle)
-{
-    for (; *haystack; haystack++) {
-        const WCHAR *h = haystack, *n = needle;
-        while (*n && *h && PykexLowerW(*h) == PykexLowerW(*n)) { h++; n++; }
-        if (!*n) return TRUE;
-    }
-    return FALSE;
-}
 
 // ============================================================================
 // Load-time import rewrite
@@ -320,175 +311,9 @@ typedef struct {
 } PYKEX_REDIRECT;
 
 static const PYKEX_REDIRECT g_Redirects[] = {
-    // core host DLLs -> Kx* extension DLLs
-    { "ntdll",              "kxnt"      },
-    { "kernel32",           "kxbase"    },
-    { "kernelbase",         "kxbase"    },
-    { "cfgmgr32",           "kxbase"    },
-    { "advapi32",           "kxadvapi"  },
-    { "user32",             "kxuser"    },
-    { "shcore",             "kxuser"    },
-    { "bluetoothapis",      "kxuser"    },
-    { "ole32",              "kxcom"     },
-    { "combase",            "kxcom"     },
-    { "msvcrt",             "kxcrt"     },
-    { "bcrypt",             "kxcryp"    },
-    { "bcryptprimitives",   "kxcryp"    },
-    { "ncrypt",             "kxcryp"    },
-    { "secur32",            "kxcryp"    },
-    { "security",           "kxcryp"    },
-    { "sspicli",            "kxcryp"    },
-    { "schannel",           "kxcryp"    },
-    { "d2d1",               "kxdx"      },
-    { "d3d11",              "kxdx"      },
-    { "d3d12",              "kxdx"      },
-    { "dcomp",              "kxdx"      },
-    { "dxgi",               "kxdx"      },
-    { "mfplat",             "kxdx"      },
-    { "powrprof",           "kxmi"      },
-    { "userenv",            "kxmi"      },
-    { "version",            "kxmi"      },
-    { "wldp",               "kxmi"      },
-    { "wtsapi32",           "kxmi"      },
-    { "dnsapi",             "kxnet"     },
-    { "winhttp",            "kxnet"     },
-    { "ws2_32",             "kxnet"     },
-    { "uiautomationcore",   "kxuia"     },
-    // api-/ext- sets (matched without the -lX-Y-Z suffix)
-    { "api-ms-win-appmodel-identity",             "kxbase"   },
-    { "api-ms-win-appmodel-runtime",              "kxbase"   },
-    { "api-ms-win-core-apiquery",                 "kxnt"     },
-    { "api-ms-win-core-atoms",                    "kxbase"   },
-    { "api-ms-win-core-crt",                      "kxcrt"    },
-    { "api-ms-win-core-com",                      "kxcom"    },
-    { "api-ms-win-core-com-midlproxystub",        "kxcom"    },
-    { "api-ms-win-core-com-private",              "kxcom"    },
-    { "api-ms-win-core-console",                  "kxbase"   },
-    { "api-ms-win-core-datetime",                 "kxbase"   },
-    { "api-ms-win-core-debug",                    "kxbase"   },
-    { "api-ms-win-core-delayload",                "kxbase"   },
-    { "api-ms-win-core-errorhandling",            "kxbase"   },
-    { "api-ms-win-core-featurestaging",           "kxuser"   },
-    { "api-ms-win-core-fibers",                   "kxbase"   },
-    { "api-ms-win-core-file",                     "kxbase"   },
-    { "api-ms-win-core-handle",                   "kxbase"   },
-    { "api-ms-win-core-heap",                     "kxbase"   },
-    { "api-ms-win-core-heap-obsolete",            "kxbase"   },
-    { "api-ms-win-core-interlocked",              "kxbase"   },
-    { "api-ms-win-core-io",                       "kxbase"   },
-    { "api-ms-win-core-job",                      "kxbase"   },
-    { "api-ms-win-core-kernel32-legacy",          "kxbase"   },
-    { "api-ms-win-core-largeinteger",             "kxbase"   },
-    { "api-ms-win-core-libraryloader",            "kxbase"   },
-    { "api-ms-win-core-localization",             "kxbase"   },
-    { "api-ms-win-core-localization-ansi",        "kxbase"   },
-    { "api-ms-win-core-localization-obsolete",    "kxbase"   },
-    { "api-ms-win-core-localregistry",            "kxadvapi" },
-    { "api-ms-win-core-marshal",                  "kxcom"    },
-    { "api-ms-win-core-memory",                   "kxbase"   },
-    { "api-ms-win-core-namedpipe",                "kxbase"   },
-    { "api-ms-win-core-namedpipe-ansi",           "kxbase"   },
-    { "api-ms-win-core-normalization",            "normaliz" },
-    { "api-ms-win-core-path",                     "kxbase"   },
-    { "api-ms-win-core-privateprofile",           "kxbase"   },
-    { "api-ms-win-core-processenvironment",       "kxbase"   },
-    { "api-ms-win-core-processsnapshot",          "kxbase"   },
-    { "api-ms-win-core-processthreads",           "kxbase"   },
-    { "api-ms-win-core-processtopology",          "kxbase"   },
-    { "api-ms-win-core-processtopology-obsolete", "kxbase"   },
-    { "api-ms-win-core-profile",                  "kxbase"   },
-    { "api-ms-win-core-psapi",                    "kxbase"   },
-    { "api-ms-win-core-quirks",                   "kxbase"   },
-    { "api-ms-win-core-realtime",                 "kxbase"   },
-    { "api-ms-win-core-registry",                 "kxadvapi" },
-    { "api-ms-win-core-registry-private",         "kxadvapi" },
-    { "api-ms-win-core-registryuserspecific",     "kxadvapi" },
-    { "api-ms-win-core-rtlsupport",               "kxnt"     },
-    { "api-ms-win-core-shlwapi-legacy",           "kxuser"   },
-    { "api-ms-win-core-shlwapi-obsolete",         "kxuser"   },
-    { "api-ms-win-core-sidebyside",               "kxbase"   },
-    { "api-ms-win-core-string",                   "kxbase"   },
-    { "api-ms-win-core-string-obsolete",          "kxbase"   },
-    { "api-ms-win-core-stringansi",               "kxbase"   },
-    { "api-ms-win-core-synch",                    "kxbase"   },
-    { "api-ms-win-core-synch-ansi",               "kxbase"   },
-    { "api-ms-win-core-sysinfo",                  "kxbase"   },
-    { "api-ms-win-core-systemtopology",           "kxbase"   },
-    { "api-ms-win-core-threadpool",               "kxbase"   },
-    { "api-ms-win-core-threadpool-legacy",        "kxbase"   },
-    { "api-ms-win-core-threadpool-private",       "kxbase"   },
-    { "api-ms-win-core-toolhelp",                 "kxbase"   },
-    { "api-ms-win-core-timezone",                 "kxbase"   },
-    { "api-ms-win-core-url",                      "kxuser"   },
-    { "api-ms-win-core-util",                     "kxbase"   },
-    { "api-ms-win-core-version",                  "version"  },
-    { "api-ms-win-core-versionansi",              "version"  },
-    { "api-ms-win-core-windowserrorreporting",    "kxbase"   },
-    { "api-ms-win-core-winrt",                    "kxcom"    },
-    { "api-ms-win-core-winrt-error",              "kxcom"    },
-    { "api-ms-win-core-winrt-errorprivate",       "kxcom"    },
-    { "api-ms-win-core-winrt-registration",       "kxcom"    },
-    { "api-ms-win-core-winrt-robuffer",           "kxcom"    },
-    { "api-ms-win-core-winrt-roparameterizediid", "kxcom"    },
-    { "api-ms-win-core-winrt-string",             "kxcom"    },
-    { "api-ms-win-core-wow64",                    "kxbase"   },
-    { "api-ms-win-core-xstate",                   "kxnt"     },
-    { "api-ms-win-devices-config",                "kxbase"   },
-    { "api-ms-win-devices-query",                 "kxbase"   },
-    { "api-ms-win-devices-swdevice",              "kxbase"   },
-    { "api-ms-win-downlevel-kernel32",            "kxbase"   },
-    { "api-ms-win-downlevel-ole32",               "kxcom"    },
-    { "api-ms-win-downlevel-shell32",             "kxuser"   },
-    { "api-ms-win-eventing-classicprovider",      "kxadvapi" },
-    { "api-ms-win-eventing-consumer",             "kxadvapi" },
-    { "api-ms-win-eventing-controller",           "kxadvapi" },
-    { "api-ms-win-eventing-legacy",               "kxadvapi" },
-    { "api-ms-win-eventing-provider",             "kxadvapi" },
-    { "api-ms-win-eventlog-legacy",               "kxadvapi" },
-    { "api-ms-win-kernel32-package-current",      "kxbase"   },
-    { "api-ms-win-mm-time",                       "winmm"    },
-    { "api-ms-win-ntuser-sysparams",              "kxuser"   },
-    { "api-ms-win-power-base",                    "kxmi"     },
-    { "api-ms-win-power-setting",                 "kxmi"     },
-    { "api-ms-win-security-base",                 "kxbase"   },
-    { "api-ms-win-security-base-ansi",            "kxadvapi" },
-    { "api-ms-win-security-cryptoapi",            "cryptsp"  },
-    { "api-ms-win-security-lsalookup",            "kxadvapi" },
-    { "api-ms-win-security-lsalookup-ansi",       "kxadvapi" },
-    { "api-ms-win-security-sddl",                 "sechost"  },
-    { "api-ms-win-security-sddl-ansi",            "kxadvapi" },
-    { "api-ms-win-security-systemfunctions",      "kxadvapi" },
-    { "api-ms-win-service-core",                  "sechost"  },
-    { "api-ms-win-service-core-ansi",             "kxadvapi" },
-    { "api-ms-win-service-management",            "kxadvapi" },
-    { "api-ms-win-service-private",               "sechost"  },
-    { "api-ms-win-service-winsvc",                "kxadvapi" },
-    { "api-ms-win-shcore-comhelpers",             "kxuser"   },
-    { "api-ms-win-shcore-obsolete",               "kxuser"   },
-    { "api-ms-win-shcore-path",                   "kxuser"   },
-    { "api-ms-win-shcore-registry",               "kxuser"   },
-    { "api-ms-win-shcore-scaling",                "kxuser"   },
-    { "api-ms-win-shcore-stream",                 "kxuser"   },
-    { "api-ms-win-shcore-stream-winrt",           "kxuser"   },
-    { "api-ms-win-shcore-sysinfo",                "kxuser"   },
-    { "api-ms-win-shcore-taskpool",               "kxuser"   },
-    { "api-ms-win-shcore-thread",                 "kxuser"   },
-    { "api-ms-win-shcore-unicodeansi",            "kxuser"   },
-    { "api-ms-win-shell-namespace",               "kxuser"   },
-    { "ext-ms-win-branding-winbrand",             "winbrand" },
-    { "ext-ms-win-gdi-dc",                        "gdi32"    },
-    { "ext-ms-win-gdi-dc-create",                 "gdi32"    },
-    { "ext-ms-win-gdi-draw",                      "gdi32"    },
-    { "ext-ms-win-gdi-font",                      "gdi32"    },
-    { "ext-ms-win-gdi-path",                      "gdi32"    },
-    { "ext-ms-win-ntuser-draw",                   "kxuser"   },
-    { "ext-ms-win-ntuser-rotationmanager",        "kxuser"   },
-    { "ext-ms-win-ntuser-windowclass",            "kxuser"   },
-    { "ext-ms-win-rtcore-gdi-devcaps",            "gdi32"    },
-    { "ext-ms-win-rtcore-gdi-object",             "gdi32"    },
-    { "ext-ms-win-rtcore-gdi-rgn",                "gdi32"    },
-    { "ext-ms-win-rtcore-ntuser-sysparams",       "kxuser"   },
-    { "ext-ms-win-uiacore",                       "kxuia"    },
+    // Generated from pywin7gate.fixers.RUNTIME_REDIRECT_PAIRS by
+    // tools/gen_redirects.py -- single source of truth is the Python list.
+#include "redirects_gen.inc"
 };
 
 // Normalize an imported DLL name for table lookup: lowercase in place,
@@ -641,6 +466,43 @@ static BOOL PykexShouldRewriteImage(PVOID base, const WCHAR *devPath)
     (void) base;
     return TRUE;
 }
+// RTL_USER_PROCESS_PARAMETERS, x64 layout.  The SDK headers do not expose the
+// type to a CRT-free build, so the fields up to ImagePathName are spelled out
+// here; the static assertion below fails the build if the offsets drift.
+typedef struct {
+    ULONG MaximumLength;
+    ULONG Length;
+    ULONG Flags;
+    ULONG DebugFlags;
+    HANDLE ConsoleHandle;
+    ULONG ConsoleFlags;
+    HANDLE StandardInput;
+    HANDLE StandardOutput;
+    HANDLE StandardError;
+    struct { PYKEX_UNICODE_STRING DosPath; HANDLE Handle; } CurrentDirectory;
+    PYKEX_UNICODE_STRING DllPath;
+    PYKEX_UNICODE_STRING ImagePathName;
+} PYKEX_RTL_PROCESS_PARAMETERS;
+typedef char PykexRuppAssert_[
+    (offsetof(PYKEX_RTL_PROCESS_PARAMETERS, ImagePathName) == 0x60) ? 1 : -1];
+
+static BOOL PykexChildIsLauncher(const void *processParameters)
+{
+    const PYKEX_RTL_PROCESS_PARAMETERS *pp =
+        (const PYKEX_RTL_PROCESS_PARAMETERS *) processParameters;
+    WCHAR buf[MAX_PATH];
+    USHORT chars, i;
+
+    if (!pp)
+        return FALSE;
+    chars = (USHORT) (pp->ImagePathName.Length / sizeof(WCHAR));
+    if (!chars || chars >= MAX_PATH || !pp->ImagePathName.Buffer)
+        return FALSE;               // no image path: stay conservative
+    for (i = 0; i < chars; i++)
+        buf[i] = pp->ImagePathName.Buffer[i];
+    buf[chars] = 0;
+    return PykexNameIsLauncher(buf);
+}
 
 static void PykexMaybeRewriteImage(PVOID base, SIZE_T viewSize)
 {
@@ -786,36 +648,51 @@ static CRITICAL_SECTION g_PendingLock;
 static LONG          g_LockInit = 0;
 static HANDLE        g_WatcherThread = NULL;
 
-static BOOL PykexKernel32Mapped(DWORD pid)
+// What a pending child has already got mapped.  Both payload halves are
+// tracked separately, because they can arrive separately: a PyKexLdr parent
+// injects both before resuming its child (nothing to do), while a child
+// started straight as python3XX.exe pulls KexDll in through its own statically
+// patched core DLLs and still has no PyKexBoot -- which is the half that owns
+// the load-time import rewrite.  Skipping on "KexDll is there" would leave such
+// a child without the rewrite.
+#define PYKEX_MOD_KERNEL32   0x1
+#define PYKEX_MOD_KEXDLL     0x2
+#define PYKEX_MOD_PYKEXBOOT  0x4
+
+static DWORD PykexChildModuleState(DWORD pid)
 {
     HANDLE snap;
     MODULEENTRY32W me;
-    BOOL found = FALSE;
+    DWORD state = 0;
 
     PykexDbg("watcher-snap", NULL, (ULONG_PTR) pid);
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
     if (snap == INVALID_HANDLE_VALUE) {
         PykexDbg("watcher-snap-fail", NULL, (ULONG_PTR) GetLastError());
-        return FALSE;
+        return 0;
     }
     me.dwSize = sizeof(me);
     if (Module32FirstW(snap, &me)) {
         do {
-            const WCHAR *a = me.szModule;
-            const WCHAR *b = L"kernel32.dll";
-            while (*a && *b) {
-                WCHAR ca = *a, cb = *b;
-                if (ca >= L'A' && ca <= L'Z') ca += 32;
-                if (cb >= L'A' && cb <= L'Z') cb += 32;
-                if (ca != cb) break;
-                a++; b++;
-            }
-            if (*a == 0 && *b == 0) { found = TRUE; break; }
+            if (PykexStartsWithIW(PykexBaseNameW(me.szModule), L"kernel32"))
+                state |= PYKEX_MOD_KERNEL32;
+            else if (PykexStartsWithIW(PykexBaseNameW(me.szModule), L"pykexboot"))
+                state |= PYKEX_MOD_PYKEXBOOT;
+            else if (PykexStartsWithIW(PykexBaseNameW(me.szModule), L"kexdll"))
+                state |= PYKEX_MOD_KEXDLL;
         } while (Module32NextW(snap, &me));
     }
     CloseHandle(snap);
-    PykexDbg("watcher-snap-done", NULL, (ULONG_PTR) found);
-    return found;
+    PykexDbg("watcher-snap-done", NULL, (ULONG_PTR) state);
+    return state;
+}
+
+static BOOL PykexProcessAlive(HANDLE hProcess)
+{
+    DWORD ec = 0;
+    if (!GetExitCodeProcess(hProcess, &ec))
+        return FALSE;
+    return ec == STILL_ACTIVE;
 }
 
 static BOOL PykexInjectRunning(HANDLE hProcess, const WCHAR *dllPath)
@@ -855,19 +732,38 @@ static BOOL PykexInjectRunning(HANDLE hProcess, const WCHAR *dllPath)
     return exitCode != 0;
 }
 
-static void PykexInjectChild(HANDLE hProcess, DWORD pid)
+static void PykexInjectChild(HANDLE hProcess, DWORD pid, DWORD moduleState)
 {
     BOOL wow64 = FALSE;
     PykexDbg("inject-child", NULL, (ULONG_PTR) pid);
+    if (!PykexProcessAlive(hProcess)) {
+        // The child already began tearing down: a LoadLibrary on a process in
+        // LdrShutdownProcess terminates it with an access violation, which the
+        // parent would then read as its exit code (0xC0000005).
+        PykexDbg("inject-skip-exiting", NULL, (ULONG_PTR) pid);
+        return;
+    }
     if (!IsWow64Process(hProcess, &wow64) || wow64) {
         PykexDbg("inject-skip-wow64", NULL, (ULONG_PTR) pid);
         return;    // x64 DLLs cannot go into a 32-bit child
     }
-    if (!PykexInjectRunning(hProcess, g_KexDllPath)) {
-        PykexDbg("inject-kexdll-fail", NULL, (ULONG_PTR) pid);
+    if (moduleState & PYKEX_MOD_PYKEXBOOT) {
+        // Both halves are already in place (a PyKexLdr parent injects its own
+        // child before resuming it) -- a second injection is pure risk.
+        PykexDbg("inject-skip-present", NULL, (ULONG_PTR) pid);
         return;
     }
-    PykexDbg("inject-kexdll-ok", NULL, (ULONG_PTR) pid);
+    if (moduleState & PYKEX_MOD_KEXDLL) {
+        // KexDll got there on its own (it is imported by the statically
+        // patched core DLLs of a child started as python3XX.exe directly), but
+        // the half that owns the load-time import rewrite is missing.
+        PykexDbg("inject-kexdll-present", NULL, (ULONG_PTR) pid);
+    } else if (!PykexInjectRunning(hProcess, g_KexDllPath)) {
+        PykexDbg("inject-kexdll-fail", NULL, (ULONG_PTR) pid);
+        return;
+    } else {
+        PykexDbg("inject-kexdll-ok", NULL, (ULONG_PTR) pid);
+    }
     PykexInjectRunning(hProcess, g_BootDllPath);
     PykexDbg("inject-boot-done", NULL, (ULONG_PTR) pid);
 }
@@ -881,18 +777,25 @@ static DWORD WINAPI PykexWatcher(LPVOID unused)
         BOOL any = FALSE;
         EnterCriticalSection(&g_PendingLock);
         for (i = 0; i < PYKEX_MAX_PENDING; i++) {
+            DWORD state;
             if (!g_Pending[i].hProcess)
                 continue;
             any = TRUE;
-            if (PykexKernel32Mapped(g_Pending[i].Pid)) {
+            state = PykexChildModuleState(g_Pending[i].Pid);
+            if (state & PYKEX_MOD_KERNEL32) {
                 HANDLE h = g_Pending[i].hProcess;
                 DWORD pid = g_Pending[i].Pid;
                 g_Pending[i].hProcess = NULL;
                 InterlockedDecrement(&g_PendingCount);
                 LeaveCriticalSection(&g_PendingLock);
-                PykexInjectChild(h, pid);
+                PykexInjectChild(h, pid, state);
                 CloseHandle(h);
                 EnterCriticalSection(&g_PendingLock);
+            } else if (!PykexProcessAlive(g_Pending[i].hProcess)) {
+                // child gone before kernel32 was ever visible: nothing to do
+                CloseHandle(g_Pending[i].hProcess);
+                g_Pending[i].hProcess = NULL;
+                InterlockedDecrement(&g_PendingCount);
             } else if ((DWORD) (GetTickCount() - g_Pending[i].FirstSeen)
                        > PYKEX_DEADLINE_MS) {
                 CloseHandle(g_Pending[i].hProcess);
@@ -992,8 +895,15 @@ static NTSTATUS NTAPI PykexNtCreateUserProcess(
         ProcessParameters, CreateInfo, AttributeList);
 
     if (PYKEX_NT_SUCCESS(status)) {
-        PykexDbg("create-child", NULL, 0);
-        PykexScheduleInjection(*ProcessHandle);   // best-effort
+        // A PyKexLdr stub child injects its own payload before resuming it;
+        // scheduling a watcher for it would inject the same interpreter twice,
+        // and the second injection can land while the child is exiting.
+        if (PykexChildIsLauncher(ProcessParameters)) {
+            PykexDbg("create-child-stub-skip", NULL, (ULONG_PTR) 0);
+        } else {
+            PykexDbg("create-child", NULL, 0);
+            PykexScheduleInjection(*ProcessHandle);   // best-effort
+        }
     }
 
     PykexSetInHook(FALSE);
@@ -1054,7 +964,12 @@ static void PykexAttach(HINSTANCE hSelf)
     if (InterlockedCompareExchange(&g_LockInit, 1, 0) == 0)
         InitializeCriticalSection(&g_PendingLock);
 
-    // 1. propagation hook
+    // 1. propagation hook.  Since 0.2.0 the entry launcher runs the interpreter
+    //    in its own process (it LoadLibrary()s this DLL itself), so this
+    //    process IS the interpreter and must propagate to its children.  A
+    //    child that is itself a launcher stub is skipped by the hook
+    //    (PykexChildIsLauncher): that child loads KexDll/PyKexBoot in-process
+    //    on its own, and injecting it too would be a second, late injection.
     pNtCreateUserProcess = (PVOID) GetProcAddress(hNtdll,
                                                   "NtCreateUserProcess");
     if (g_RealNtCreateUserProcess && pNtCreateUserProcess)

@@ -147,6 +147,54 @@ def stubs_available(root):
     return all(os.path.isfile(p) for p in stub_paths(root).values())
 
 
+def candidate_roots(root=None):
+    """Directories that may hold the PyKexExe stubs, best match first.
+
+    A venv has no stubs of its own (venv copies only the interpreter
+    binaries), so the stub pair has to be taken from the tree the venv was
+    created from: sys.prefix, then the base prefixes, then pyvenv.cfg's home.
+    """
+    import sys
+    out = []
+    for cand in [root, getattr(sys, "prefix", None),
+                 getattr(sys, "_base_exec_prefix", None),
+                 getattr(sys, "base_prefix", None),
+                 getattr(sys, "exec_prefix", None)]:
+        if not cand:
+            continue
+        cand = os.path.normpath(cand)
+        if cand in out:
+            continue
+        out.append(cand)
+        home = venv_home(cand)
+        if home and home not in out:
+            out.append(home)
+    return out
+
+
+def venv_home(prefix):
+    """Read "home = <dir>" from <prefix>\\pyvenv.cfg (None when absent)."""
+    cfg = os.path.join(prefix, "pyvenv.cfg")
+    try:
+        with open(cfg, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                key, sep, val = line.partition("=")
+                if sep and key.strip().lower() == "home":
+                    val = val.strip()
+                    if val:
+                        return os.path.normpath(val)
+    except OSError:
+        pass
+    return None
+
+
+def find_stub_root(root=None):
+    for cand in candidate_roots(root):
+        if stubs_available(cand):
+            return cand
+    return None
+
+
 def load_stubs(root):
     out = {}
     for gui, p in stub_paths(root).items():
@@ -193,15 +241,17 @@ def convert_file(path, stubs, backup_dir=None):
     return "converted"
 
 
-def convert_tree(root, log=print, backup=True, on_convert=None):
+def convert_tree(root, log=print, backup=True, on_convert=None, stub_root=None):
     """Convert every python-script shim in <root>\\Scripts.
     on_convert(relpath, backup_relpath) is called for each converted file
-    (manifest recording hook for build_pack).  Returns counts dict."""
+    (manifest recording hook for build_pack).  stub_root overrides where the
+    PyKexExe stub pair is read from -- a venv has none of its own, so it takes
+    them from the tree it was created from.  Returns counts dict."""
     scripts = os.path.join(root, "Scripts")
     counts = {"converted": 0, "updated": 0, "ok": 0, "skip": 0}
     if not os.path.isdir(scripts):
         return counts
-    stubs = load_stubs(root)
+    stubs = load_stubs(stub_root or root)
     backup_dir = os.path.join(scripts, BACKUP_DIRNAME) if backup else None
     for fn in sorted(os.listdir(scripts)):
         if not fn.lower().endswith(".exe"):

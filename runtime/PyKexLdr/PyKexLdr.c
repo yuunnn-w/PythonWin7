@@ -3,48 +3,55 @@
 //
 // This executable takes the place of the original entry-point exes
 // (python.exe / pythonw.exe / pythonX.Yt.exe / pythonwX.Yt.exe, which the
-// packaging step renamed to python3XX.exe / pythonw3XX.exe / ...).  It:
+// packaging step renamed to python3XX.exe / pythonw3XX.exe / ...).  Since
+// 0.2.0 it runs the interpreter IN ITS OWN PROCESS (it used to start the real
+// python3XX.exe suspended, inject into it and wait):
 //
-//   1. Resolves the real interpreter exe (generic, works for any Python
-//      3.9+ tree):
-//        a. next to itself: scan for python3*.dll (excluding the python3.dll
-//           stable-ABI shim), derive the version stem ("39", "313", "314t"),
-//           real exe = "python[w]" + stem + ".exe";
-//        b. if absent (this launcher inside a copied venv's Scripts): read
-//           ..\pyvenv.cfg, take its "home" directory, and resolve the real
-//           exe there.  In this case __PYVENV_LAUNCHER__=<own path> is set
-//           for the child so getpath.py (3.11+) still detects the venv.
-//        (On 3.13+ venv copies its own venvlauncher.exe redirector into
-//        Scripts; that redirector imports api-ms-win-core-path-l1-1-0.dll
-//        and therefore cannot start on a bare Win7, so build_pack replaces
-//        it with this launcher -- the fallback above then serves every
-//        Python version uniformly.)
-//   2. Creates the real interpreter process, initially suspended.
-//   3. Injects KexDll.dll and PyKexBoot.dll (found next to the REAL exe)
-//      into the child via VirtualAllocEx + WriteProcessMemory +
-//      CreateRemoteThread(LoadLibraryW), in that order.
-//      KexDll provides the VxKex primitives PyKexBoot uses (inline hook
-//      engine, direct-syscall wrappers, CPIW bypass); PyKexBoot propagates
-//      the pair into every grandchild process and hooks NtMapViewOfSection
-//      for load-time import rewriting.
-//   4. Resumes the main thread, waits for the child, and forwards its
-//      exit code.
+//   1. Resolves the interpreter DLL next to itself: scan for python3*.dll
+//      (excluding the python3.dll stable-ABI shim), derive the version stem
+//      ("39", "312", "315t"), dll = "python" + stem + ".dll".
+//      If none is next to us (this launcher is a copy inside a venv's Scripts,
+//      e.g. the 3.13+ venv redirector replaced by build_pack, or a <=3.12 venv
+//      that copied the launcher): read ..\pyvenv.cfg, take its "home" directory
+//      and resolve the DLL there.
+//   2. Scrubs the environment (hermetic-tree policy, see below).
+//   3. LoadLibrary(KexDll.dll), LoadLibrary(PyKexBoot.dll) -- both from the
+//      directory the interpreter DLL lives in.  KexDll provides the VxKex
+//      primitives (inline hook engine, direct-syscall wrappers, CPIW bypass);
+//      PyKexBoot installs the NtMapViewOfSection import-rewrite hook and the
+//      NtCreateUserProcess child-propagation hook.
+//   4. LoadLibrary(python3XX.dll) -- its imports are rewritten in memory by
+//      the hook installed in step 3, and it is the same DLL the original
+//      python3XX.exe imports.
+//   5. Calls the DLL's exported Py_Main(argc, argv) (that is literally all the
+//      original python3XX.exe does) and exits with its return code.
 //
-// Command line handling: GetCommandLineW() is passed through VERBATIM
-// (ApplicationName selects the real image).  This is required for venv
-// compatibility: the venv redirector's argv[0] carries the venv path that
-// getpath.py uses to detect the virtual environment.
+// Why in-process: the old design had one extra process between the user and
+// the interpreter (stub -> python3XX.exe, injected from outside).  That cost a
+// CreateProcess + three remote-injection round trips per start, and it made
+// the process that multiprocessing thinks it created (the stub) a different
+// process from the one that runs the code -- pool worker handles could not be
+// duplicated across that extra level.  Now the process that was created IS
+// the interpreter: no remote injection at all (nothing for AV/EDR to watch
+// beyond a LoadLibrary in our own process), and sys.executable is the launcher
+// path as before.
 //
-// Hermetic-tree policy: before CreateProcess the launcher strips
+// Command line handling: GetCommandLineW() is parsed with CommandLineToArgvW
+// (loaded from shell32 at run time so the static import table stays
+// kernel32-only) and handed to Py_Main as wchar_t**; argv[0] is the path the
+// user typed, which is what getpath.py uses for sys.executable and venv
+// detection.
+//
+// Hermetic-tree policy: before the interpreter starts, the launcher strips
 // PYTHONHOME/PYTHONPATH/PYTHONSTARTUP from its environment and sets
-// PYTHONNOUSERSITE=1, so a host-level Python/Anaconda configuration can
-// never hijack the payload's stdlib or site-packages resolution.  The
-// in-process half (PATH and sys.path sanitizing, conda/venv marker scrub)
-// lives in the tree's sitecustomize.py.
+// PYTHONNOUSERSITE=1, so a host-level Python/Anaconda configuration can never
+// hijack the payload's stdlib or site-packages resolution.  The in-process
+// half (PATH and sys.path sanitizing, conda/venv marker scrub) lives in the
+// tree's sitecustomize.py.
 //
-// Failure policy: if the payload DLLs are missing or injection fails, the
-// child still runs (the static file layer does not depend on this launcher).
-// A diagnostic is written to stderr.
+// Failure policy: if KexDll/PyKexBoot are missing the interpreter still runs
+// (the static file layer does not depend on the runtime layer); only a missing
+// interpreter DLL or a missing Py_Main export is fatal (exit 9009).
 //
 // Build: CRT-free (build.bat: /NODEFAULTLIB /ENTRY), imports kernel32 only.
 // Two variants from this one source file:
@@ -53,84 +60,7 @@
 // ============================================================================
 
 #include <windows.h>
-
-// ---- our own memset/memcpy so the compiler's intrinsics link CRT-free ------
-#pragma function(memset)
-#pragma function(memcpy)
-void *memset(void *dst, int val, size_t n)
-{
-    volatile unsigned char *p = (volatile unsigned char *) dst;
-    while (n--) *p++ = (unsigned char) val;
-    return dst;
-}
-void *memcpy(void *dst, const void *src, size_t n)
-{
-    volatile unsigned char *d = (volatile unsigned char *) dst;
-    const volatile unsigned char *s = (const volatile unsigned char *) src;
-    while (n--) *d++ = *s++;
-    return dst;
-}
-
-// ----------------------------------------------------------------------------
-// small local utilities (no CRT)
-// ----------------------------------------------------------------------------
-static int PykexStrLenW(const WCHAR *s)
-{
-    int n = 0;
-    while (s[n]) n++;
-    return n;
-}
-
-static void PykexStrCpyW(WCHAR *dst, const WCHAR *src)
-{
-    while ((*dst++ = *src++)) {}
-}
-
-static WCHAR PykexLowerW(WCHAR c)
-{
-    if (c >= L'A' && c <= L'Z') c += 32;
-    return c;
-}
-
-static BOOL PykexStartsWithIW(const WCHAR *s, const WCHAR *prefix)
-{
-    while (*prefix) {
-        if (PykexLowerW(*s) != PykexLowerW(*prefix)) return FALSE;
-        s++; prefix++;
-    }
-    return TRUE;
-}
-
-static BOOL PykexEndsWithIW(const WCHAR *s, const WCHAR *suffix)
-{
-    int ls = PykexStrLenW(s), lf = PykexStrLenW(suffix);
-    if (lf > ls) return FALSE;
-    s += ls - lf;
-    while (*suffix) {
-        if (PykexLowerW(*s) != PykexLowerW(*suffix)) return FALSE;
-        s++; suffix++;
-    }
-    return TRUE;
-}
-
-// directory part of path (keeps trailing backslash); out == in is allowed
-static void PykexDirNameW(WCHAR *path)
-{
-    int len = PykexStrLenW(path);
-    while (len > 0 && path[len - 1] != L'\\' && path[len - 1] != L'/') len--;
-    path[len] = 0;
-}
-
-static void PykexLog(const char *msg)
-{
-    DWORD written;
-    HANDLE hErr = GetStdHandle(STD_ERROR_HANDLE);
-    if (hErr && hErr != INVALID_HANDLE_VALUE) {
-        DWORD n = 0;
-        while (msg[n]) n++;
-        WriteFile(hErr, msg, n, &written, NULL);
-    }
-}
+#include "../pykex.h"
 
 // ----------------------------------------------------------------------------
 // version-stem discovery: scan a directory for python3*.dll
@@ -220,32 +150,6 @@ static BOOL PykexFindVersionStem(const WCHAR *dir, BOOL wantT,
     return TRUE;
 }
 
-// ----------------------------------------------------------------------------
-// real-exe resolution
-// ----------------------------------------------------------------------------
-static BOOL PykexFileExists(const WCHAR *path)
-{
-    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-}
-
-// build "<dir>python[w]<stem>.exe"
-static void PykexBuildRealExeName(const WCHAR *dir, BOOL gui,
-                                  const WCHAR *stem, WCHAR *out, DWORD outCch)
-{
-    WCHAR tmp[MAX_PATH];
-    PykexStrCpyW(tmp, dir);
-    if (gui)
-        PykexStrCpyW(tmp + PykexStrLenW(tmp), L"pythonw");
-    else
-        PykexStrCpyW(tmp + PykexStrLenW(tmp), L"python");
-    PykexStrCpyW(tmp + PykexStrLenW(tmp), stem);
-    PykexStrCpyW(tmp + PykexStrLenW(tmp), L".exe");
-    if ((DWORD) (PykexStrLenW(tmp) + 1) <= outCch)
-        PykexStrCpyW(out, tmp);
-    else
-        out[0] = 0;
-}
-
 // parse "home = <dir>" out of a pyvenv.cfg file; returns TRUE on success.
 // venv writes pyvenv.cfg as UTF-8; decode the home value as UTF-8 first and
 // fall back to the ANSI codepage (naive byte-widening breaks non-ASCII
@@ -302,13 +206,28 @@ static BOOL PykexReadVenvHome(const WCHAR *cfgPath, WCHAR *outHome,
     return ok;
 }
 
-// Resolve the real interpreter exe.  Fills realExe and payloadDir (the
-// directory the payload DLLs live in = directory of the real exe).
-// Sets *inVenv when the venv fallback was used.
-static BOOL PykexResolveRealExe(const WCHAR *selfPath, BOOL gui, BOOL wantT,
-                                WCHAR *realExe, DWORD realExeCch,
-                                WCHAR *payloadDir, DWORD payloadDirCch,
-                                BOOL *inVenv)
+// build "<dir>python<stem>.dll"
+static void PykexBuildDllName(const WCHAR *dir, const WCHAR *stem,
+                              WCHAR *out, DWORD outCch)
+{
+    WCHAR tmp[MAX_PATH];
+    PykexStrCpyW(tmp, dir);
+    PykexStrCpyW(tmp + PykexStrLenW(tmp), L"python");
+    PykexStrCpyW(tmp + PykexStrLenW(tmp), stem);
+    PykexStrCpyW(tmp + PykexStrLenW(tmp), L".dll");
+    if ((DWORD) (PykexStrLenW(tmp) + 1) <= outCch)
+        PykexStrCpyW(out, tmp);
+    else
+        out[0] = 0;
+}
+
+// Resolve the interpreter DLL.  Fills dllPath and payloadDir (the directory
+// the interpreter DLL and the Kex payload live in).  Sets *inVenv when the
+// venv fallback was used.
+static BOOL PykexResolveDll(const WCHAR *selfPath, BOOL wantT,
+                            WCHAR *dllPath, DWORD dllCch,
+                            WCHAR *payloadDir, DWORD payloadDirCch,
+                            BOOL *inVenv)
 {
     WCHAR dir[MAX_PATH];
     WCHAR stem[16];
@@ -318,14 +237,14 @@ static BOOL PykexResolveRealExe(const WCHAR *selfPath, BOOL gui, BOOL wantT,
     PykexDirNameW(dir);
 
     if (PykexFindVersionStem(dir, wantT, stem, 16)) {
-        PykexBuildRealExeName(dir, gui, stem, realExe, realExeCch);
-        if (realExe[0] && PykexFileExists(realExe)) {
+        PykexBuildDllName(dir, stem, dllPath, dllCch);
+        if (dllPath[0] && PykexFileExists(dllPath)) {
             PykexStrCpyW(payloadDir, dir);
             return TRUE;
         }
     }
 
-    // venv fallback: we are a copied launcher inside venv\Scripts (<=3.12)
+    // venv fallback: we are a copied launcher inside venv\Scripts
     {
         WCHAR parent[MAX_PATH];
         WCHAR cfg[MAX_PATH];
@@ -341,8 +260,8 @@ static BOOL PykexResolveRealExe(const WCHAR *selfPath, BOOL gui, BOOL wantT,
         if (PykexFileExists(cfg) &&
             PykexReadVenvHome(cfg, home, MAX_PATH) &&
             PykexFindVersionStem(home, wantT, stem, 16)) {
-            PykexBuildRealExeName(home, gui, stem, realExe, realExeCch);
-            if (realExe[0] && PykexFileExists(realExe)) {
+            PykexBuildDllName(home, stem, dllPath, dllCch);
+            if (dllPath[0] && PykexFileExists(dllPath)) {
                 PykexStrCpyW(payloadDir, home);
                 *inVenv = TRUE;
                 return TRUE;
@@ -350,58 +269,11 @@ static BOOL PykexResolveRealExe(const WCHAR *selfPath, BOOL gui, BOOL wantT,
         }
     }
 
-    realExe[0] = 0;
+    dllPath[0] = 0;
     return FALSE;
 }
 
-// ----------------------------------------------------------------------------
-// remote LoadLibraryW injection into a suspended process
-// ----------------------------------------------------------------------------
-static BOOL PykexInjectDll(HANDLE hProcess, const WCHAR *dllPath)
-{
-    SIZE_T bytes;
-    SIZE_T size;
-    LPVOID remote;
-    HANDLE hThread;
-    DWORD  threadId;
-    DWORD  exitCode = 0;
-    static HMODULE hKernel32 = NULL;
-    static LPVOID  pLoadLibraryW = NULL;
-
-    if (!hKernel32) {
-        hKernel32 = GetModuleHandleW(L"kernel32.dll");
-        if (hKernel32)
-            pLoadLibraryW = (LPVOID) GetProcAddress(hKernel32, "LoadLibraryW");
-        if (!pLoadLibraryW)
-            return FALSE;
-    }
-
-    size = (SIZE_T) (PykexStrLenW(dllPath) + 1) * sizeof(WCHAR);
-    remote = VirtualAllocEx(hProcess, NULL, size, MEM_COMMIT | MEM_RESERVE,
-                            PAGE_READWRITE);
-    if (!remote)
-        return FALSE;
-    if (!WriteProcessMemory(hProcess, remote, dllPath, size, &bytes) ||
-        bytes != size) {
-        VirtualFreeEx(hProcess, remote, 0, MEM_RELEASE);
-        return FALSE;
-    }
-
-    hThread = CreateRemoteThread(hProcess, NULL, 0,
-                                 (LPTHREAD_START_ROUTINE) pLoadLibraryW,
-                                 remote, 0, &threadId);
-    if (!hThread) {
-        VirtualFreeEx(hProcess, remote, 0, MEM_RELEASE);
-        return FALSE;
-    }
-    WaitForSingleObject(hThread, 10000);
-    GetExitCodeThread(hThread, &exitCode);
-    CloseHandle(hThread);
-    VirtualFreeEx(hProcess, remote, 0, MEM_RELEASE);
-
-    // LoadLibraryW returns the module handle (NULL on failure)
-    return exitCode != 0;
-}
+typedef int (WINAPI *PYKEX_PY_MAIN)(int argc, wchar_t **argv);
 
 // ----------------------------------------------------------------------------
 // main logic
@@ -409,53 +281,31 @@ static BOOL PykexInjectDll(HANDLE hProcess, const WCHAR *dllPath)
 static DWORD PykexMain(void)
 {
     WCHAR selfPath[MAX_PATH];
-    WCHAR realExe[MAX_PATH];
+    WCHAR dllPath[MAX_PATH];
     WCHAR payloadDir[MAX_PATH];
     WCHAR kexDll[MAX_PATH];
     WCHAR bootDll[MAX_PATH];
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    DWORD flags = CREATE_SUSPENDED;
-    DWORD exitCode = 1;
-    BOOL injected = FALSE;
     BOOL inVenv = FALSE;
     BOOL wantT = FALSE;
-    BOOL gui = FALSE;
+    HMODULE hKex = NULL, hBoot = NULL, hPy = NULL;
+    PYKEX_PY_MAIN pyMain = NULL;
+    int argc = 0;
+    wchar_t **argv = NULL;
+    int rc = 1;
 
     GetModuleFileNameW(NULL, selfPath, MAX_PATH);
 
     // flavor from our own file name: a trailing 't' before .exe selects the
-    // free-threaded variant (python3.14t.exe); GUI/console comes from the
-    // build variant (PYW7_GUI)
-    {
-        const WCHAR *base = selfPath;
-        const WCHAR *p;
-        WCHAR nameOnly[64];
-        int i = 0;
-        for (p = selfPath; *p; p++)
-            if (*p == L'\\' || *p == L'/') base = p + 1;
-        while (base[i] && i < 63) { nameOnly[i] = base[i]; i++; }
-        nameOnly[i] = 0;
-#ifdef PYW7_GUI
-        gui = TRUE;
-#else
-        gui = FALSE;
-#endif
-        wantT = PykexEndsWithIW(nameOnly, L"t.exe");
-    }
+    // free-threaded variant (python3.14t.exe)
+    wantT = PykexEndsWithIW(PykexBaseNameW(selfPath), L"t.exe");
 
-    if (!PykexResolveRealExe(selfPath, gui, wantT,
-                             realExe, MAX_PATH,
-                             payloadDir, MAX_PATH, &inVenv)) {
-        PykexLog("PyKexLdr: real interpreter not found "
+    if (!PykexResolveDll(selfPath, wantT,
+                         dllPath, MAX_PATH,
+                         payloadDir, MAX_PATH, &inVenv)) {
+        PykexLog("PyKexLdr: interpreter DLL not found "
                  "(looked next to launcher, then ..\\pyvenv.cfg home)\r\n");
         return 9009;
     }
-
-    // inside a copied venv, tell getpath.py which launcher was used so the
-    // venv is still detected even though the process image is the base exe
-    if (inVenv)
-        SetEnvironmentVariableW(L"__PYVENV_LAUNCHER__", selfPath);
 
     // Hermetic-tree policy, boot-time half: a host-level PYTHONHOME or
     // PYTHONPATH (left behind by another Python / an Anaconda install) would
@@ -470,43 +320,60 @@ static DWORD PykexMain(void)
     SetEnvironmentVariableW(L"PYTHONSTARTUP", NULL);
     SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
 
-    // payload paths live next to the real exe
+    // payload paths live next to the interpreter DLL
     PykexStrCpyW(kexDll, payloadDir);
     PykexStrCpyW(kexDll + PykexStrLenW(kexDll), L"KexDll.dll");
     PykexStrCpyW(bootDll, payloadDir);
     PykexStrCpyW(bootDll + PykexStrLenW(bootDll), L"PyKexBoot.dll");
 
-    memset(&si, 0, sizeof(si));
-    si.cb = sizeof(si);
-    GetStartupInfoW(&si);
-    memset(&pi, 0, sizeof(pi));
+    // Best effort: the statically patched tree runs without the runtime
+    // layer.  LOAD_WITH_ALTERED_SEARCH_PATH makes the payload DLLs resolve
+    // their own siblings (KexDll imports from its own directory, the
+    // interpreter DLL's kx*/api-ms* imports from the payload directory) even
+    // when the launcher itself lives in a venv's Scripts.
+    if (PykexFileExists(kexDll))
+        hKex = LoadLibraryExW(kexDll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (PykexFileExists(bootDll))
+        hBoot = LoadLibraryExW(bootDll, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!hKex || !hBoot)
+        PykexLog("PyKexLdr: runtime layer not loaded; "
+                 "continuing without it\r\n");
 
-    // The command line is forwarded untouched: argv[0] semantics are load
-    // bearing for venv detection (getpath.py).
-    if (!CreateProcessW(realExe, GetCommandLineW(), NULL, NULL, TRUE,
-                        flags, NULL, NULL, &si, &pi)) {
-        PykexLog("PyKexLdr: CreateProcessW failed\r\n");
+    hPy = LoadLibraryExW(dllPath, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!hPy) {
+        PykexLog("PyKexLdr: LoadLibrary of the interpreter DLL failed\r\n");
+        return 9009;
+    }
+    pyMain = (PYKEX_PY_MAIN) GetProcAddress(hPy, "Py_Main");
+    if (!pyMain) {
+        PykexLog("PyKexLdr: interpreter DLL has no Py_Main export\r\n");
         return 9009;
     }
 
-    // Injection is best-effort: the statically patched tree runs without it.
-    if (GetFileAttributesW(kexDll) != INVALID_FILE_ATTRIBUTES &&
-        GetFileAttributesW(bootDll) != INVALID_FILE_ATTRIBUTES) {
-        injected = PykexInjectDll(pi.hProcess, kexDll);
-        if (injected)
-            injected = PykexInjectDll(pi.hProcess, bootDll);
-        if (!injected)
-            PykexLog("PyKexLdr: payload injection failed; "
-                     "continuing without the runtime layer\r\n");
+    // The original python3XX.exe does nothing but call Py_Main(argc, argv)
+    // with the CRT-parsed command line; CommandLineToArgvW is the same
+    // parsing the shell and Python's own subprocess use.  shell32 is loaded
+    // dynamically so the static import table stays kernel32-only.
+    {
+        HMODULE hShell = LoadLibraryW(L"shell32.dll");
+        typedef LPWSTR * (WINAPI *PYKEX_CMDLINE_TO_ARGV)(LPCWSTR, int *);
+        PYKEX_CMDLINE_TO_ARGV toArgv = NULL;
+        if (hShell)
+            toArgv = (PYKEX_CMDLINE_TO_ARGV) GetProcAddress(hShell,
+                                                            "CommandLineToArgvW");
+        if (!toArgv) {
+            PykexLog("PyKexLdr: CommandLineToArgvW unavailable\r\n");
+            return 9009;
+        }
+        argv = toArgv(GetCommandLineW(), &argc);
+        if (!argv) {
+            PykexLog("PyKexLdr: CommandLineToArgvW failed\r\n");
+            return 9009;
+        }
     }
 
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
-
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    GetExitCodeProcess(pi.hProcess, &exitCode);
-    CloseHandle(pi.hProcess);
-    return exitCode;
+    rc = pyMain(argc, argv);
+    return (DWORD) rc;
 }
 
 // ----------------------------------------------------------------------------
@@ -518,10 +385,5 @@ void WINAPI PykexEntryPoint(void)
 void PykexEntryPoint(void)
 #endif
 {
-#ifndef PYW7_GUI
-    // Do not let Ctrl+C/Ctrl+Break kill the launcher before the child:
-    // the child shares the console and receives the event itself.
-    SetConsoleCtrlHandler(NULL, TRUE);
-#endif
     ExitProcess(PykexMain());
 }

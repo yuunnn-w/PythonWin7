@@ -9,42 +9,78 @@ try:
 except Exception:
     pass
 
-# Relocation safety net.  PyKexExe-converted Scripts shims find their
-# interpreter relative to their own path, so a moved/copied tree works with
-# zero commands.  This pass only repairs LEGACY distlib shims (absolute-path
-# shebangs) that may remain from packages installed outside the gate: when
-# the tree root no longer matches the stamp file Scripts\.pyw7loc, shebangs
-# are rewritten to the current root -- silently, at most once per move.
+# Relocation safety net, for the tree root and for the active venv.
+# PyKexExe-converted Scripts shims find their interpreter relative to their own
+# path, so a moved/copied environment works with zero commands.  This pass
+# repairs what is left of the OLD layout (distlib shims with an absolute-path
+# shebang, e.g. installed by a pip that never went through the gate): each
+# environment carries a Scripts\.pyw7loc stamp naming the path it was packed at;
+# when reality no longer matches it, that directory is repaired once and the
+# stamp is refreshed.  A tree is repaired by rewriting shebangs to the current
+# root; a venv by CONVERSION (its stub then finds the interpreter in its own
+# directory, so it survives any further move).  Two independent try blocks: a
+# failure in one must never take the other down with it.
+def _pyw7_stamp_check(os_, scripts_dir, want):
+    """None when nothing has to be done; otherwise the stamp path to rewrite
+    after the repair.  First sight only records the path (pack-time state is
+    trusted)."""
+    stamp = os_.path.join(scripts_dir, ".pyw7loc")
+    try:
+        with open(stamp, "r", encoding="utf-8") as f:
+            known = f.read().strip()
+    except OSError:
+        try:
+            with open(stamp, "w", encoding="utf-8") as f:
+                f.write(want)
+        except OSError:
+            pass
+        return None
+    return stamp if os_.path.normcase(known) != os_.path.normcase(want) else None
+
+
+def _pyw7_stamp_write(os_, stamp, want):
+    try:
+        with open(stamp, "w", encoding="utf-8") as f:
+            f.write(want)
+    except OSError:
+        pass
+
+
 try:
     import contextlib as _cl
     import io as _io
     import os as _os
     import sys as _sys
     _root = _os.path.normpath(getattr(_sys, "base_prefix", _sys.prefix))
-    _stamp = _os.path.join(_root, "Scripts", ".pyw7loc")
-    try:
-        with open(_stamp, "r", encoding="utf-8") as _f:
-            _known = _f.read().strip()
-    except OSError:
-        _known = None
-    if _known is None:
-        # first start of a packed tree: record the current root, trust the
-        # pack-time state
-        try:
-            with open(_stamp, "w", encoding="utf-8") as _f:
-                _f.write(_root)
-        except OSError:
-            pass
-    elif _os.path.normcase(_known) != _os.path.normcase(_root):
+    _stamp = _pyw7_stamp_check(_os, _os.path.join(_root, "Scripts"), _root)
+    if _stamp:
         from pywin7gate.__main__ import _cmd_relocate
         with _cl.redirect_stdout(_io.StringIO()):
             _rc = _cmd_relocate(_root)
         if _rc == 0:
-            try:
-                with open(_stamp, "w", encoding="utf-8") as _f:
-                    _f.write(_root)
-            except OSError:
-                pass
+            _pyw7_stamp_write(_os, _stamp, _root)
+except Exception:
+    pass
+
+try:
+    import os as _os2
+    import sys as _sys2
+
+    if _os2.name == "nt" and _os2.environ.get("PYW7ISOLATE") != "0":
+        _base = _os2.path.normpath(getattr(_sys2, "base_prefix", _sys2.prefix))
+        _venv = _os2.path.normpath(_sys2.prefix)
+        if _venv != _base:
+            _vstamp = _pyw7_stamp_check(
+                _os2, _os2.path.join(_venv, "Scripts"), _venv)
+            if _vstamp:
+                from pywin7gate import shims as _shims2
+                _stub_root = _shims2.find_stub_root(_venv)
+                if _stub_root:
+                    import contextlib as _cl2
+                    import io as _io2
+                    with _cl2.redirect_stdout(_io2.StringIO()):
+                        _shims2.convert_tree(_venv, stub_root=_stub_root)
+                    _pyw7_stamp_write(_os2, _vstamp, _venv)
 except Exception:
     pass
 

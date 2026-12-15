@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""pywin7gate.pe -- self-contained PE parser (headers/imports/delay-imports/
+"""pywin7gate.pe -- the project's PE parser (headers/imports/delay-imports/
 exports with forward chasing) + Win7 baseline loading from the bundled JSON.
 
-Vendored copy of the parsing core of PythonWin7/tools/pe_scan.py so that the
-gate works on a bare target machine (no PythonWin7 checkout needed).
-Keep in sync with tools/pe_scan.py when fixing parser bugs.
+This is the only parser implementation in the project: it ships inside every
+patched tree (self-contained, stdlib-only, works on a bare Win7 target), and
+the development tools tools/pe_scan.py and tools/scan_tree.py import it from
+here rather than carrying their own copy.
 """
 import json
 import os

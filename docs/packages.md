@@ -4,21 +4,23 @@
 并标注核心程度与兼容性风险。它针对的是本仓库的典型使用场景：
 
 - 目标机为裸 Windows 7 SP1 x64，使用经
-  [PythonWin7](../README.md) 改造后的自建 Python 3.12 / 3.14 树；
+  [PythonWin7](../README.md) 改造后的自建 Python 3.12 / 3.15 树；
 - 机器不能联网，所有 wheel 需预先在联网机下载、离线转运安装；
 - 覆盖工程计算、数据处理、办公文档、桌面自动化与 Agent/LLM 开发等常见方向。
 
-机器可读版本见 [`examples/requirements.txt`](../examples/requirements.txt)
-（PyTorch 三件套单独在 [`examples/requirements-torch-cpu.txt`](../examples/requirements-torch-cpu.txt)）。
+机器可读版本见 [`examples/requirements.txt`](../examples/requirements.txt)（含 torch 三件套）。
 清单与 requirements 文件的差异见文末附录 A。
 
 ## 使用说明
 
-1. **双树策略**：Python 3.12 树为主力，全量安装；Python 3.14 树只装子集 ——
-   不少原生扩展（尤其 Rust 轮子）尚无 cp314 wheel，torch 等大件对 3.14 的支持
-   也需届时确认。
-2. **纯 CPU**：深度学习栈一律用 CPU 版 wheel（PyTorch 官方 CPU 源），不引入
-   任何 CUDA 依赖。
+1. **双树策略**：Python 3.12 树为主力，全量安装；Python 3.15 树装同一份清单里
+   能装的部分 —— 3.15 发布仅数月，一批带原生扩展的包上游还没有 cp315 的
+   Windows wheel（逐条见「3.15 树的实际缺口」）。这些包只进 3.12 树，并且已经
+   从 `lock_cp315.txt` 中移除，让那份锁定文件本身能一条命令装通。
+2. **纯 CPU**：深度学习栈全部走 CPU 构建。PyPI 上 torch 的 `win_amd64` wheel 本身就是
+   CPU 版（`torch/lib` 里只有 `torch_cpu.dll`，没有任何 cuDNN/cuBLAS/cudart；依赖里也
+   没有 `nvidia-*`），所以不需要 PyTorch 的 CPU 专用索引 —— 装完核一眼
+   `Lib\site-packages\torch\lib` 里有没有 `cud*.dll` 即可确认。
 3. **同功能去重**：同一功能只保留 1~3 个高星常用库；标"（可选）"的按需安装。
 4. **标记说明**：
    - ⭐ 核心必装
@@ -221,7 +223,6 @@
 | nicegui | 现代 UI 框架 | （可选）🆕 |
 | pywebio | 极简 Web 交互 | （可选）🆕 |
 | itables | Jupyter 交互表格 | （可选）🆕 |
-| ydata-profiling | 一键 EDA 报告 | 🆕 |
 | sweetviz | EDA 对比报告 | （可选）🆕 |
 | pygwalker | Jupyter 内拖拽式可视化（类 Tableau） | （可选）🆕 |
 
@@ -255,7 +256,7 @@
 | pyLife | 疲劳寿命分析（Bosch 出品） | ⭐ |
 | fatpack | 雨流计数/疲劳评估 | |
 | rainflow | 雨流计数（C 加速） | ❗ |
-| py_fatigue | 疲劳/循环应力分析工具集（owi-lab） | 两版本皆装（2.1.1 纯 Python；3.14 需 numba 0.65.x + numpy 2.4.x） |
+| py_fatigue | 疲劳/循环应力分析工具集（owi-lab） | 两棵树都装（实测 py-fatigue 3.1.0，纯 Python，与 numba 0.68 / numpy 2.5 同时可用） |
 | FLife | 频域疲劳分析 | （可选） |
 | sdynpy | 结构动力学（Sandia） | |
 | pyEMA | 试验模态分析 | （可选） |
@@ -594,6 +595,43 @@
 
 ---
 
+## 3.15 树的实际缺口（上游没有 cp315 的 Windows wheel）
+
+逐个查过 PyPI 的文件列表（2026-12-15），下面这些包的最新版本**没有** `cp315` 的
+`win_amd64` wheel，sdist 在本机也构建失败，因此只进 3.12 树。它们在
+`examples/requirements.txt` 里带着行内标记 `skip315`（原因就写在同一行），生成
+3.15 锁定时按这个标记过滤；3.12 树不受影响（上表都有 cp312 wheel）。
+3.15 只是发布数月，这类缺口会随上游发新版消失，下次发布重跑一遍即可。
+
+| 包（3.12 树里的版本） | 上游 Windows wheel 最高的 cpXXX | 备注 |
+|---|---|---|
+| onnxruntime 1.32.0 | **cp314** | 这一条是下面一整组的根因 |
+| open3d 0.20.0 | cp314 | 点云/网格处理 |
+| faster-whisper 1.2.1 | 依赖 onnxruntime | ctranslate2 本体已有 cp315 wheel |
+| rapidocr-onnxruntime 1.4.4 | 依赖 onnxruntime | 3.15 树里只有 `rapidocr` 本体（无推理引擎） |
+| langchain-chroma 1.2.0 | 依赖新版 chromadb → onnxruntime | 向量库改由 chromadb 旧版提供（见下表） |
+| h5py 3.16.0 | cp314 | HDF5 读写；3.15 树改用 `pytables`（有 cp315 wheel）或 Zarr |
+| catboost 1.2.10 | cp314 | 梯度提升 |
+| faiss-cpu 1.16.1 | cp314 | 向量检索（3.15 树用 hnswlib，有 wheel） |
+| gensim 4.4.0 | cp313 | NLP 主题模型 |
+| grpcio-tools 1.71.2 | cp313 | protobuf/gRPC 工具链（grpcio 本体有 cp315） |
+| kornia 0.9.2 / kornia-rs | 无 Windows wheel | 视觉算法 |
+| pyamg 5.4.1 | cp314 | 代数多重网格求解器 |
+| pyaudio 0.2.14 | cp313 | 音频 I/O（录音/播放用 soundfile 代替） |
+| pyLife 2.3.1 | cp314 | 寿命/疲劳数据模型（它依赖 h5py） |
+| sdynpy 0.24.2 | 无 Windows wheel | 声学材料建模 |
+| fasttext-wheel 0.9.2 | cp312 | 词向量/文本分类 |
+| cadquery 2.8.0（连同 cadquery-ocp、trame 查看器） | cadquery-ocp 只到 cp314 | 3.15 树没有 CAD 参数化建模；需要它就用 3.12 树 |
+| openseespy / openseespywin 3.8.0.0 | wheel 有，但 `opensees.pyd` 直接链 `python312.dll` | 3.15 树上 `import` 报 `DLL load failed`；3.12 树实测可用 |
+| pygame 2.6.1 | wheel 只到 cp313 | 无 cp315 wheel，sdist 构建需要 MSYS2 预编译包，本机构建失败 |
+| cvxpy 1.9.4（连同 osqp/qdldl/clarabel/scs/highspy/sparsediffpy） | cvxpy/osqp/qdldl 只到 cp314 | 依赖 osqp 没有 cp315 wheel，其 sdist 的 CMake 构建在本机失败 |
+
+因为同一条 onnxruntime 缺口，3.15 树里这几个只能取旧版（不是压制选择，是解析
+器给不出别的）：**chromadb 0.3.23**（1.x 起依赖 onnxruntime）、**markitdown
+0.0.2**（新版经 magika → onnxruntime）、**pymupdf 1.28.2 / pymupdf4llm 2.0**
+（pymupdf>=2.2 直接依赖 onnxruntime）。3.12 树里它们都是最新版（1.5.9 / 0.1.10 /
+2.2）。
+
 ## 明确不装的库（及原因）
 
 | 排除项 | 原因 |
@@ -606,32 +644,130 @@
 | flet | Flutter 引擎不支持 Win7 |
 | textual | 依赖 VT 终端，Win7 控制台体验差（rich + prompt_toolkit 替代） |
 | FEniCS | 官方仅 Linux/conda，Windows 需容器单独部署 |
+| ydata-profiling | 要求 numpy>=1.16,<2.4 且 pandas<3：装上它，整个科学计算核心栈（numpy/pandas/sklearn 链条）都会被压回旧版。EDA 概览用 pandas 自带能力，或单独开一个 venv 装它 |
+| lifelines | 最新版 0.30.3 要求 `pandas>=2.1,<3.0`，会把核心栈的 pandas 压在 2.x。能配 pandas 3 的只有更早的 0.30.0，而上游自己的最新版明确不支持 pandas 3。生存分析可用 statsmodels / scikit-survival |
+| statsforecast | 最新版 2.1.1 要求 `pandas<3.0`，同上。时间序列由 darts / tsfresh 覆盖（它们与 pandas 3 兼容） |
+| sktime | 最新版 1.3.0 与 scikit-learn 1.10 不兼容，能被选中的只有 2022 年的 0.8.0；而 0.8.0 在 cp312/cp315 上没有 wheel，sdist 构建失败。装不上也没有意义 |
+| pygwalker | 最新版 0.5.0.5 要求 `duckdb<2.0`，挡住核心栈的 duckdb 2 |
+| moviepy | 最新版 2.2.1 要求 `pillow>=9.2,<12`，挡住核心栈的 pillow 13；能被选中的旧版（0.2.3.1）已停止维护。视频剪辑用 av / imageio-ffmpeg |
+| rpaframework | 最新版 34.1.0 要求 `pywin32<=311`，挡住核心栈的 pywin32 312。Robot Framework 本体保留 |
+| pyqt5-tools / qt5-tools / qt5-applications | Qt Designer / Linguist 工具包，不是运行时依赖。它们把整套 Qt5 工具二进制（约 2 GB）搬进 `qt5_applications\Qt\bin`，其中 `vccorlib140.dll` 需要 WinRT 的 `Ro*ForApartmentShutdown` / `RoGetApartmentIdentifier` —— Win7 没有，KxCom 也没有（它只实现 `RoInitialize`/`RoUninitialize`），门禁实测无法静态解决；而树里没有任何包 import 这条链。GUI 运行时仍保留 PyQt5（`pyqt5-qt5` 自带的那套 Qt5 二进制门禁全通过） |
+| openseespy（仅 3.15 树） | 它的 `opensees.pyd` 直接链接 `python312.dll`（上游按 3.12 编译），在 3.15 树上 `import` 报 `DLL load failed`。3.12 树实测可用，保留 |
+| sfepy | 唯一在解析阶段就被排除的包：`sfepy==2026.3` 的 sdist 在本机构建失败（setuptools 构建后端报错），且无 Windows wheel |
+| ansys-mapdl-core | 它依赖的 `ansys-api-mapdl-v0==0.4.1` 的 setup.py 写了非法的 `python_requires ">=3.5.*"`，sdist 必定构建失败，上游也不提供 wheel |
 | uv / poetry / pdm | 离线场景 pip + pypiserver 已够用 |
 | langfuse / wandb / neptune | 强依赖云服务（自托管实验跟踪用 mlflow） |
 | folium / geopandas / rasterio | GIS 类默认不装，如有测绘需求另行评估 |
 
+## 候选清单（0.2.0 审阅后已收录 21 个；下面是来源、来历与代价）
+
+**2026-12-15 审阅结果：下面 21 个「能干净加入」的包已全部写进 `examples/requirements.txt`（第二十三节），
+两棵树都装上并过了全树扫描与两套套件；其中 `pygame` 与 `cvxpy` 在 3.15 树被 `skip315` 标记挡掉
+（它们的依赖要现场编译，本机编译失败，见「3.15 树的实际缺口」）。「不能干净加入」的 3 个与 5 个 3.7 遗留没有收录。**
+
+候选有三个来源，表里用「来源」列标出：
+
+- **A = 你给的那份别人做的 Python 3.7 环境清单**（工作区根目录的 `requirements.txt`，
+  157 条）。和 3.12 锁定比对：144 条我们已经有，13 条没有 —— 其中 8 条是这里列出的候选，
+  另 5 条是 3.7 时代的遗留/已被替代（`backcall`、`pickleshare`、`pkgutil-resolve-name`、
+  `backports.zoneinfo`、`PyPDF2`），不建议加：前两个 IPython 9 已经不用了，中间两个是
+  Python<3.9 的补丁包，`PyPDF2` 已并入 `pypdf`（树里已有 7.4.0）。
+- **B = 删掉 `lifelines` 之后补查生存分析替代**时找到的（`scikit-survival`）。
+- **C = 自建的覆盖面核对表**：按"科研 + 工业设计常见需求"列了约 113 个代表性包，
+  逐个在锁定里查名字，不在的再做下面的可装性验证（优化、单位/物性、地理、GUI、
+  数据库、云存储、类型标注等）。同一张表里 `pint` 查出树里已有，`s3fs`/`kivy`
+  查出会压低别人，都不算候选。
+
+验证方法：把它加进 `examples/requirements.txt` 重新 `uv pip compile`（3.12 与 3.15
+各跑一遍），对比新旧锁定：能否解析、有没有别的包被压低。2026-12-15 的结果是
+**21 个候选在两棵树上都能干净加入、一处压低都没有**。「新增包」列是含它自己在内的
+新包清单（不带版本号的包名就是全部新东西）。
+
+| 候选 | 最新版 | 来源 | 新增包（含自身） | 用途 / 来历 |
+|---|---|---|---|---|
+| `acoular` | 26.8 | A | acoular, traits | 声阵列/波束成形（麦克风阵列成像、工业噪声源定位）。Acoular 开发团队，BSD-3。⚠ 它的 `Requires-Python` 写的是 `>=3.11,<3.15`，3.15 树装它超出了上游声明范围（uv 照样解析，纯 Python wheel），建议 3.15 树先 import 实测或只进 3.12 树 |
+| `traits` | 7.3.0 | A | traits | 带类型校验的可观察属性（Enthought 出品，BSD）。acoular 依赖它；也是 Enthought 系科学 GUI 的基础 |
+| `jupyter` | 1.1.1 | A | jupyter, jupyter-console | Jupyter 元包（Jupyter 开发团队，BSD）：一次装齐 notebook/lab/console；notebook、lab、ipykernel 树里已有，只差 console |
+| `jupyter-console` | 6.6.3 | A | jupyter-console | 终端里的 Jupyter 前端（Jupyter 团队，BSD）；没有浏览器的内网机器上有用 |
+| `maturin` | 1.16.0 | A | maturin | 用 PyO3 构建 Rust 扩展包（PyO3 项目，MIT OR Apache-2.0）；目标机上做混合 Python/Rust 扩展时用 |
+| `PyLaTeX` | 1.4.2 | A | pylatex, ordered-set | 生成/编译 LaTeX 文档与片段（Jelte Fennema，MIT）；实验报告/批量出 PDF 用 |
+| `bleach` | 6.4.0 | A | bleach | 基于白名单的 HTML 清洗（Mozilla，Apache-2.0）；Web 服务与报表导出防注入 |
+| `ordered-set` | 4.1.0 | A | ordered-set | 记住插入顺序的集合（MIT）；PyLaTeX 的依赖，也常用于拓扑排序/网格处理 |
+| `cvxpy` | 1.9.4 | C | clarabel, cvxpy, highspy, osqp, qdldl, scs, sparsediffpy | 凸优化建模 DSL（CVXPY 项目，Apache-2.0，源自斯坦福），自带 Clarabel/OSQP/SCS/HiGHS 求解器绑定 |
+| `pyoptinterface` | 0.6.1 | C | pyoptinterface | 统一接口调用 Gurobi/CPLEX/MOSEK 等商业与开源 LP/MIP 求解器（MPL-2.0） |
+| `numdifftools` | 0.11.2 | C | numdifftools | 数值微分/高阶导数与误差估计（Per A. Brodtkorb）；配合 scipy 做灵敏度与梯度诊断 |
+| `periodictable` | 2.1.0 | C | periodictable | 元素与同位素物性表（NIST 的 Paul Kienzle，公有领域）；中子/X 射线散射、材料计算 |
+| `asteval` | 1.0.10 | C | asteval | 基于 ast 的安全表达式求值器（lmfit 项目，MIT）；给用户写公式/参数表达式的入口（lmfit 本身就在树里） |
+| `pygame` | 2.6.1 | C | pygame | 简单 2D 图形与仿真界面、教学（社区项目，LGPL） |
+| `geopandas` | 1.2.1 | C | geopandas, pyogrio, pyproj | 地理/测绘数据（pandas 扩展，BSD-3）；顺带把 pyproj/pyogrio 带进来 |
+| `pandas-stubs` | 3.1.2 | C | pandas-stubs | pandas 的类型标注（pandas 开发团队，BSD-3），mypy/pyright 静态检查用 |
+| `scikit-fuzzy` | 0.5.0 | C | scikit-fuzzy | 模糊逻辑/隶属函数/模糊控制（SciPy 生态的 scikit-fuzzy 项目） |
+| `pyshark` | 0.6 | C | pyshark | tshark 的 Python 封装（MIT）；抓包分析（需要目标机另装 Wireshark/tshark） |
+| `html5lib` | 1.1 | C | html5lib | 按 WHATWG 规范实现的容错 HTML5 解析器（MIT）；爬虫/文档处理补充 |
+| `azure-storage-blob` | 12.31.1 | C | azure-core, azure-storage-blob | Azure Blob 存储客户端（Microsoft，MIT） |
+| `mysql-connector-python` | 26.10.0 | C | mysql-connector-python | MySQL 官方驱动（Oracle，GPLv2 + FOSS 例外）。⚠ 树里已有 MIT 许可的 `pymysql` 1.2.4 覆盖同一需求；要加它请留意许可证 |
+
+**不能干净加入的**（在 3.12 树上实测会压低核心/上层包，按规则不建议进主清单）：
+
+| 候选 | 来源 | 代价 |
+|---|---|---|
+| `scikit-survival` 0.28.0 | B | **把 scikit-learn 从 1.10.0 压到 1.9.1**；另外它是 GPL-3.0-or-later。生存分析（Cox/AFT）要用就单独开 venv |
+| `s3fs` 2026.9.0 | C | 把 `boto3`/`botocore` 从 1.45.0 压到 1.43.117，`python-dateutil` 压回 2.9.0，`holidays` 压回 0.109 |
+| `kivy` 2.3.2 | C | 同上一组压低（GUI 栈继续用 PyQt5 / tkinter / wxPython） |
+| `pint` 0.26.2 | C | 树里已有（就是当前版本），不是候选 |
+
+`lifelines`（生存分析另一选择）在"明确不装"表里：它最新的版本要求 `pandas<3`，比
+`scikit-survival` 的代价更大。
+
+以上 21 个"能干净加入"只验证了**解析层面**（uv 能解析、不压低现有包、两棵树版本一致）；
+真正加入还要走：写进 `examples/requirements.txt` → 重生成两份锁定 → `uv pip install --exact`
+→ `build_pack.py`（门禁 + 全树扫描）→ 两套套件，确认没有新的裸 Win7 缺口。
+
 ## 安装与分发流程要点
 
 1. **机器可读清单**：`examples/requirements.txt`（除 `pyinstaller<6` 外不锁版本；
-   含全部"可选"项）；torch 三件套单独在 `examples/requirements-torch-cpu.txt`，
-   走 PyTorch CPU 源。
-2. **安装工具用 uv**：一律显式指定目标解释器
+   含全部"可选"项，也含 torch / torchvision / torchaudio）。
+2. **锁定文件是唯一事实**：清单本身不锁版本，但每次发布都会生成一份完全锁定的
+   `lock_cp312.txt` / `lock_cp315.txt`。生成方法（在联网开发机上，两条命令）：
+
+   ```bat
+   uv pip compile examples\requirements.txt --python-version 3.12 ^
+       --python-platform windows -o examples\lock_cp312.txt
+
+   rem 3.15 树先按行内标记 skip315 过滤（被标记的包及其原因就写在 requirements.txt 那一行）
+   findstr /V "skip315" examples\requirements.txt > %TEMP%\req315.txt
+   uv pip compile %TEMP%\req315.txt --python-version 3.15 ^
+       --python-platform windows -o examples\lock_cp315.txt
+   ```
+
+   规则是：**核心栈必须最新**（numpy/scipy/pandas/matplotlib/scikit-learn/… 见
+   `docs/packages.md` 各节 ⭐ 项）；其余包也逐个尝试到最新，做不到的**逐条记录
+   原因**（谁挡住了它），而不是默认接受一个旧版本。挡在核心包前面的非核心包
+   直接从清单里去掉（见"明确不装"表）。清单里只有三处有意钉住：
+   `pyinstaller<6`（Win7 目标机硬性要求）、`cadquery==2.8.0`（见"已知压制"）、
+   `cachetools<8`（不钉住 mlflow 3.x / pymc 6.x 就退到旧版）。
+3. **安装工具用 uv**：一律显式指定目标解释器
    `uv pip install --python <目标树>\python.exe ...`，保证装进打包目录而非本机
    用户目录（目标树 `pip.ini` 设 site 级 `user = false` 双保险，见
-   [playbook.md](playbook.md)）。
-3. **3.12 树全量装**：先整体 `uv pip install -r requirements.txt`（让 uv 统一解
-   版本冲突），失败的包再逐条循环重试并记录。
-4. **3.14 树逐条装**：无 cp314 wheel 的包失败自动跳过并记录，不影响其余包。
-5. **离线分发**：联网机
-   `pip download -r requirements.txt -d wheels --platform win_amd64 --python-version 3.12 --only-binary=:all:`，
+   [playbook.md](playbook.md)）。同步一棵树就是一条命令：
+   `uv pip install --python <树>\python.exe -r lock_cp312.txt --exact`
+   —— 单一索引（PyPI），`--exact` 让 site-packages 与锁定完全一致（多余包会被摘掉）。
+   实测两棵树这样装完后 `uv pip freeze` 与锁定逐条一致（3.12 树 958 条、3.15 树 910 条）。
+4. **3.12 树全量装**：一次解析 + 一次 `--exact` 同步；解析能过但**装不上**的
+   包（sdist 构建失败）单独记录。
+5. **3.15 树装同一份清单能装的部分**：先按"是否存在匹配 ABI 的 Windows wheel"
+   预过滤（`onnxruntime` 系、`open3d`、`sfepy` 等），再对剩余项一次性安装；
+   任何一条构建失败都不允许牵连整批 —— 用二分定位到具体包并记录。
+6. **离线分发**：联网机直接用锁定文件（比 requirements 更准确）
+   `pip download -r lock_cp312.txt -d wheels --platform win_amd64 --python-version 3.12 --only-binary=:all:`，
    入离线环境后 `pip install --no-index --find-links=wheels ...`；长期可用
    pypiserver 搭内网源。
-6. **外部组件清单**（另行部署）：ffmpeg、poppler、Tesseract、ghostscript、
+7. **外部组件清单**（另行部署）：ffmpeg、poppler、Tesseract、ghostscript、
    wkhtmltopdf、Graphviz、VISA 运行时、NI 驱动、CATIA V5、Office、MAPDL/DPF
    服务、playwright 浏览器包。
-7. **pythonocc-core 特殊通道**：见附录 C。
-8. ❗ 标记的包进离线环境前，先在改造后的 Python 树上实测（Win7 运行 +
-   cp312/cp314 wheel 可得性）；无 cp314 wheel 的一律只进 3.12 树。
+8. **pythonocc-core 特殊通道**：见附录 C。
+9. ❗ 标记的包进离线环境前，先在改造后的 Python 树上实测（Win7 运行 +
+   cp312/cp315 wheel 可得性）；无 cp315 wheel 的一律只进 3.12 树。
 
 ## 附录
 
@@ -640,19 +776,66 @@
 - `examples/requirements.txt` 未收录「十四、爬虫与网页解析」一节（均为可选项）；
 - `opencv-python` 与 `opencv-contrib-python` 二选一，requirements 只装
   `opencv-contrib-python`（超集，二者同装会文件冲突）；
-- `torch` / `torchvision` / `torchaudio` 在 `examples/requirements-torch-cpu.txt`；
 - `pythonocc-core`（PyPI 无 wheel）、`pyoptsparse`（需 Fortran 编译）不进入批量安装。
 
-### B. 已知版本约束
+### B. 已知压制（每条都有解析器给的原因，两棵树一律先试最新）
 
-- Win7 目标机：`pyinstaller<6`（6 起官方弃 Win7）；
-- `numba` 及其依赖链：numba 对 numpy 有上限（如 numba 0.62 要求 numpy ≤ 2.3），
-  装完需回核 numpy/pandas/numba/sklearn 的版本组合；
-- `py_fatigue`：2.1.1 为纯 Python；3.14 树需 numba 0.65.x + numpy 2.4.x；
-- `torchaudio`：新版发布节奏与 torch 不同步，深度使用有 ABI 风险时可用
-  librosa / soundfile 替代。
+（生成方法见上面「安装与分发流程要点」第 2 条；这里的表就是那份"做不到最新的清单"。）
 
-### C. pythonocc-core（conda 复制法）
+先给一个可核对的抽查结果：0.2.0 生成锁定后，从两棵树里实际存在的包里抽了 91 个主要包
+（numpy/scipy/pandas/…、torch 三件套、求解器、网格/CAD、GUI、Web、文档各面的代表条目）
+逐个与 PyPI 当时的最新稳定版比对（2026-12-15）：这 91 个里 **3.12 树有 4 个不在最新**
+（`onnx`、`mpmath`、`vtk`、`celery`），**3.15 树有 5 个**（前三者相同，另加只因为 onnxruntime
+缺 cp315 wheel 的 `pymupdf`、`markitdown`；那里的 `vtk` 反而是最新的 9.7.2）。
+抽查之外的包（`protobuf`、`tensorboard`、`grpcio-tools`、`typer`、`importlib-metadata`、
+`langchain-mcp-adapters`、`mcp-use`、`uncertainties`、`sphinx`、`pyema`、`celery`、`graphene`、
+`cachetools`）也有不在最新的，全部列在下面这张表里，每条都有解析器给的原因 —— 这张表比
+抽查更权威，它是逐个 `--constraint` 试出来的。
+核心栈（numpy 2.5.5 / scipy / pandas / matplotlib / scikit-learn 1.10.0 / torch 2.15.0 +
+torchvision 0.29.2 + torchaudio 2.11.1 / numba / polars / duckdb / opencv / PyTorch 生态）
+两棵树都在最新。
+
+生成锁定时所有包都不带版本上限（除上面三处有意的），下面的版本是解析器在
+"其它包都取最新"的前提下能给出的最高版本；每条都单独用 `--constraint` 强制过
+更高版本验证过（uv 的判据原文摘要在下面）。两棵树口径一致，除非注明只影响一棵。
+
+| 包 | 树里的版本 | 上游最新 | 挡住它的东西 |
+|---|---|---|---|
+| protobuf | 5.29.6 | 7.37.0 | `autogen-core 0.7.5` 要 `protobuf>=5.29.3,<5.30`；取 7.37 会把 autogen 整栈压回 2023 年的 0.0.x |
+| onnx | 1.22.0 | 1.23.2 | 1.23.x 要 protobuf≥7 → 同上一条 |
+| tensorboard | 2.20.0 | 2.22.0 | 2.22 要 protobuf≥6 → 同上一条 |
+| grpcio-tools | 1.71.2 | 1.86.x | 1.86 要 `protobuf>=7.35,<8` → 同上一条 |
+| typer | 0.27.3 | 0.29.3 | `docling` 要 `typer>=0.19,<0.28`（docling 是本清单里的 PDF 解析主力，不让它后退） |
+| vtk | 9.6.2 | 9.7.2 | `cadquery-ocp` 的元数据是 `vtk==9.6.2` 精确锁定。为了 CAD 栈（cadquery 2.8 + OCP 7.9.3.1 + trame 查看器）取最新而接受这一条；3.15 树没有 cadquery（OCP 只到 cp314），那里的 vtk 就是 9.7.2 |
+| celery | 5.6.3 | 5.7.0 | 与 python-dateutil 互斥：celery 5.7 要 `python-dateutil<3`，而 dateutil 4.0.0 是最新。两棵树统一取 dateutil 最新（代价：celery 5.6.3、graphene 3.4，holidays 反而更新） |
+| graphene | 3.4 | 3.4.3 | 同上 |
+| importlib-metadata | 8.9.0 | 10.2.0 | 强制 10.2.0 会把 `litellm` 从 1.113.4 压到 1.83.0 |
+| langchain-mcp-adapters | 0.3.1 | 0.3.2 | 强制 0.3.2 会把 `fastmcp` 从 4.2.9 压到 3.4.15（`mcp-use 1.7.0→1.7.1` 同一条） |
+| mcp-use | 1.7.0 | 1.7.1 | 同上 |
+| uncertainties | 3.2.3 | 3.2.4 | 3.2.4 已被上游 yank（原因写的是 "annoying FutureWarnings"），3.2.3 就是可用的最新 |
+| mpmath | 1.3.0 | 1.4.1 | `sympy` 要 `mpmath>=0.19,<1.4`；为了 sympy 最新 |
+| sphinx（只 3.12 树） | 9.1.1 | 9.2.0 | 9.2.0 的 `Requires-Python` 是 >=3.13（3.15 树里就是 9.2.0） |
+| pyema（只 3.12 树） | 0.31.0 | 0.32.0 | 同上：0.32.0 要 Python>=3.13（3.15 树里就是 0.32.0） |
+| chromadb（只 3.15 树） | 0.3.23 | 1.5.9 | 1.x 起依赖 onnxruntime，而 onnxruntime 的 wheel 只到 cp314 |
+| markitdown（只 3.15 树） | 0.0.2 | 0.1.10 | 新版经 `magika` → onnxruntime，同上 |
+| pymupdf / pymupdf4llm（只 3.15 树） | 1.28.2 / 2.0 | 2.2 | `pymupdf>=2.2` 直接依赖 onnxruntime，同上（3.12 树里两个都是 2.2） |
+
+曾经压制、这一轮已经解开的：`jupyterlab`（4.6.7→4.7.0）、`notebook`（7.6.6→7.7.0）、
+`python-dateutil`（2.9.0→4.0.0）、`mlflow`（1.27.0→3.18.1，只 3.15 树）、
+`pymc`/`pytensor`（5.27.1/2.37.0→6.5.0/3.4.1，只 3.15 树）、`boto3`/`botocore`、
+`grpcio`、`cantools`、`cytriangle`、`anthropic`、`fastapi`、`google-auth`、`holidays`、
+`librosa`、`pyuff`、`s3transfer`、`safehttpx`、`posthog`、`py-key-value-aio`。
+
+### C. 装完之后仍要回核的组合
+
+- Win7 目标机：`pyinstaller<6`（6 起官方弃 Win7）——这是清单里唯一的硬钉；
+- `numba` 对 numpy 有上限（如 numba 0.62 要求 numpy ≤ 2.3）：自己换版本时
+  装完要回核 numpy/pandas/numba/sklearn 的组合；本发布版里这一组是解析器给的一致组合；
+- `py_fatigue`：0.2.0 实测两棵树都能装 py-fatigue 3.1.0（纯 Python），不需要为它压低 numba/numpy；
+- torch / torchvision / torchaudio 三个都在清单里且都是最新（2.15.0 / 0.29.2 / 2.11.1）：
+  PyPI 的 Windows wheel 就是 CPU 构建，不需要 PyTorch 的 CPU 专用索引，也没有 `+cpu` 本地版本号。
+
+### D. pythonocc-core（conda 复制法）
 
 PyPI 无 wheel，conda-forge 有 win-64 构建（7.9.3）。不要用 conda 直接装进
 目标树（conda 会把整棵树当作自己的 env 根，写入自己的 python 与 conda-meta，
@@ -663,4 +846,4 @@ PyPI 无 wheel，conda-forge 有 win-64 构建（7.9.3）。不要用 conda 直�
 2. 把 `<环境>\Lib\site-packages\OCC\` 复制进目标树 `Lib\site-packages\`；
 3. 把 `<环境>\Library\bin\` 里的 OCCT 运行时 DLL 复制到 `OCC\Core\` 旁
    （与 .pyd 同目录即可被加载）；
-4. 用 3.12 树（cp312 ABI 兼容）；3.14 树无对应构建。
+4. 用 3.12 树（cp312 ABI 兼容）；换其他版本前先确认 conda-forge 是否有对应构建。

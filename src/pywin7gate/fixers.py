@@ -155,6 +155,35 @@ def find_kx_target(missing_dll, missing_func, kx_index):
     return None
 
 
+def find_kx_retarget(missing_dll, missing_funcs, kx_index, baseline):
+    """A whole-descriptor retarget candidate for a system DLL that exists on
+    the target OS but lacks some imported functions.
+
+    VxKex's Kx*.dll re-export their host DLL's whole surface and add the
+    Win8+ functions on top (KxCryp re-exports all six real bcryptprimitives
+    exports plus ProcessPrng).  When one of them covers BOTH the missing
+    functions and everything the target OS provides for that DLL, the import
+    descriptor can simply be pointed at it -- no per-function redirect, and no
+    donor name trick (which needs a donor short enough to overwrite the
+    victim's name record in place, and fails on long names).
+
+    Returns the Kx dll name, or None.  Only sensible when the Kx name is not
+    longer than the DLL name it replaces (the descriptor's name string is
+    rewritten in place).
+    """
+    low = missing_dll.lower()
+    need = {f.lower() for f in missing_funcs}
+    need |= set(baseline.get(low, ()))
+    for dll in sorted(kx_index):
+        if not dll.startswith("kx"):
+            continue
+        if len(dll) > len(missing_dll):
+            continue
+        if need <= kx_index[dll]:
+            return dll
+    return None
+
+
 def build_kx_index(tree_root):
     """Exports of every Kx*.dll (+KexDll.dll) in tree_root."""
     idx = {}

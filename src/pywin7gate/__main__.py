@@ -18,12 +18,15 @@
                                           shims to the relocatable PyKexExe
                                           stub (originals -> Scripts\\pyw7bak)
   python -m pywin7gate restore <path>     roll back fixes for one file
-  python -m pywin7gate status             summary
+  python -m pywin7gate status [--detail]  summary, incl. why each file was
+                                          rejected (grouped by package)
+  python -m pywin7gate rejected [substr]  full blocker detail for rejected files
 """
 import os
+import re
 import sys
 
-from . import fixers, gate, shims
+from . import __version__, fixers, gate, shims
 from .iatpatch import restore as iat_restore, is_patched
 
 # canonical implementations live in pywin7gate.shims (shared with build_pack)
@@ -49,8 +52,11 @@ def _cmd_pip(args):
         print("[pywin7gate] pip done; gating site-packages...")
         _cmd_scan([gate.site_packages()], fix=True)
         try:
-            if shims.stubs_available(gate.tree_root()):
+            if shims.find_stub_root():
                 _cmd_shims()
+            else:
+                print("[pywin7gate] shim conversion skipped: "
+                      "PyKexExe stubs not reachable from this environment")
         except Exception as e:
             print("[pywin7gate] shim conversion skipped:", e)
     return rc
@@ -78,7 +84,12 @@ def _cmd_verify():
         if st["sha256"] != rec["stamp"]["sha256"]:
             print("CHANGED:", rel)
             bad += 1
-    print("verify: %d entries, %d problems" % (len(m["files"]), bad))
+    by, runtime_covered, _rej, _err = _manifest_summary(m)
+    unresolved = sum(v for k, v in by.items() if k in ("rejected", "error"))
+    print("verify: %d entries, %d hash problems; %d not fixed on disk "
+          "(rejected=%d error=%d), %d covered by the runtime layer" %
+          (len(m["files"]), bad, unresolved, by.get("rejected", 0),
+           by.get("error", 0), runtime_covered))
     return 1 if bad else 0
 
 
@@ -103,14 +114,103 @@ def _cmd_restore(path):
     return 0
 
 
-def _cmd_status():
+def _pkg_of(rel):
+    """Package name a site-packages-relative path belongs to."""
+    parts = rel.replace("\\", "/").split("/")
+    if not parts:
+        return "?"
+    name = parts[0]
+    # "<dist>.libs" vendored dirs, single-file modules (foo.py / foo-1.0.dist-info)
+    name = re.sub(r"\.libs$", "", name)
+    name = re.sub(r"-[\w.]*\.dist-info$", "", name)
+    name = re.sub(r"\.(py|pyd|exe|dll)$", "", name)
+    return name or parts[0]
+
+
+def _manifest_summary(m):
+    """Counts plus, for every rejected/error record, the recorded blocker."""
+    import collections
+    by = collections.Counter()
+    runtime_covered = 0
+    rejected = collections.defaultdict(list)
+    errors = []
+    for rel, rec in m["files"].items():
+        st = rec.get("status", "?")
+        by[st] += 1
+        if any(str(a).startswith("runtime-cover") for a in rec.get("actions", [])):
+            runtime_covered += 1
+        if st == "rejected":
+            bl = rec.get("blockers") or [{"kind": "unspecified", "dll": "?",
+                                          "funcs": [], "note": "recorded by an "
+                                          "older gate version (no detail)"}]
+            rejected[_pkg_of(rel)].append((rel, bl))
+        elif st == "error":
+            errors.append((rel, rec.get("error", "")))
+    return by, runtime_covered, rejected, errors
+
+
+def _cmd_status(detail=False):
     m = gate.load_manifest()
-    by = {}
-    for rec in m["files"].values():
-        by[rec.get("status", "?")] = by.get(rec.get("status", "?"), 0) + 1
+    by, runtime_covered, rejected, errors = _manifest_summary(m)
+    print("pywin7gate", __version__)
     print("manifest:", gate.manifest_path())
     for k, v in sorted(by.items()):
-        print("  %-10s %d" % (k, v))
+        extra = ""
+        if k == "ok":
+            extra = ("  (%d of them rely on the runtime layer's load-time "
+                     "import rewrite)" % runtime_covered) if runtime_covered else ""
+        print("  %-10s %d%s" % (k, v, extra))
+    if rejected:
+        kinds = {}
+        for rel, items in rejected.items():
+            for (_r, bl) in items:
+                for b in bl:
+                    kinds[b.get("kind", "?")] = kinds.get(b.get("kind", "?"), 0) + 1
+        print("\nrejected blocker kinds:",
+              ", ".join("%s=%d" % kv for kv in sorted(kinds.items())))
+        print("rejected, grouped by package:")
+        for pkg in sorted(rejected):
+            items = rejected[pkg]
+            print("  %s  (%d file(s))" % (pkg, len(items)))
+            shown = items if detail else items[:3]
+            for rel, bl in shown:
+                for b in bl:
+                    print("     %-16s %s%s" % (
+                        b.get("kind", "?"), b.get("dll", "?"),
+                        ("!%s" % ", ".join(b.get("funcs", [])[:4]))
+                        if b.get("funcs") else ""))
+                    if b.get("note"):
+                        print("                        %s" % b["note"])
+            if not detail and len(items) > 3:
+                print("     ... %d more (run: python -m pywin7gate status --detail)"
+                      % (len(items) - 3))
+    if errors:
+        print("\nerrors:")
+        for rel, err in (errors if detail else errors[:10]):
+            print("  %s: %s" % (rel, err))
+    print("\nnote: 'rejected' means the gate cannot fix that file statically "
+          "AND the runtime layer does not cover its import; it is not a claim "
+          "that the package fails to import. Verify with an import + minimal "
+          "call on the Win7 target (docs/testing.md).")
+    return 0
+
+
+def _cmd_rejected(sub=None):
+    m = gate.load_manifest()
+    _by, _rc, rejected, _err = _manifest_summary(m)
+    n = 0
+    for pkg in sorted(rejected):
+        if sub and sub.lower() not in pkg.lower():
+            continue
+        for rel, bl in rejected[pkg]:
+            print("%-28s %s" % (pkg, rel))
+            for b in bl:
+                print("    %-16s %s%s  %s" % (
+                    b.get("kind", "?"), b.get("dll", "?"),
+                    ("!%s" % ", ".join(b.get("funcs", []))) if b.get("funcs") else "",
+                    b.get("note", "")))
+            n += 1
+    print("rejected entries shown: %d" % n)
     return 0
 
 
@@ -232,18 +332,23 @@ def _cmd_relocate(root=None):
     return 0
 
 
-def _cmd_shims():
-    root = gate.tree_root()
-    if not os.path.isdir(os.path.join(root, "Scripts")):
-        print("no Scripts dir:", os.path.join(root, "Scripts"))
+def _cmd_shims(root=None):
+    root = root or gate.tree_root()
+    scripts = os.path.join(root, "Scripts")
+    if not os.path.isdir(scripts):
+        print("no Scripts dir:", scripts)
         return 1
-    if not shims.stubs_available(root):
-        print("PyKexExe stubs missing from the tree root -- expected:",
-              ", ".join(sorted(shims.stub_paths(root).values())))
+    stub_root = shims.find_stub_root(root)
+    if not stub_root:
+        print("PyKexExe stubs not found -- expected:",
+              ", ".join(sorted(shims.stub_paths(root).values())),
+              "or in the tree this environment was created from")
         print("run tools\\build_pack.py (it copies them), or copy "
               "PyKexExe.exe / PyKexExeW.exe next to python.exe first")
         return 1
-    counts = shims.convert_tree(root)
+    counts = shims.convert_tree(root, stub_root=stub_root)
+    if stub_root != os.path.normpath(root):
+        print("shim stubs taken from:", stub_root)
     print("shims: %d converted, %d stub-refreshed, %d already relocatable, "
           "%d skipped (originals in Scripts\\%s)"
           % (counts["converted"], counts["updated"], counts["ok"],
@@ -278,7 +383,9 @@ def main(argv=None):
     if cmd == "restore" and rest:
         return _cmd_restore(rest[0])
     if cmd == "status":
-        return _cmd_status()
+        return _cmd_status(detail="--detail" in rest or "-d" in rest)
+    if cmd == "rejected":
+        return _cmd_rejected(rest[0] if rest else None)
     print(__doc__)
     return 2
 

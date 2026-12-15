@@ -47,62 +47,7 @@
 // ============================================================================
 
 #include <windows.h>
-
-// ---- our own memset/memcpy so the compiler's intrinsics link CRT-free ------
-#pragma function(memset)
-#pragma function(memcpy)
-void *memset(void *dst, int val, size_t n)
-{
-    volatile unsigned char *p = (volatile unsigned char *) dst;
-    while (n--) *p++ = (unsigned char) val;
-    return dst;
-}
-void *memcpy(void *dst, const void *src, size_t n)
-{
-    volatile unsigned char *d = (volatile unsigned char *) dst;
-    const volatile unsigned char *s = (const volatile unsigned char *) src;
-    while (n--) *d++ = *s++;
-    return dst;
-}
-
-// ----------------------------------------------------------------------------
-// small local utilities (no CRT)
-// ----------------------------------------------------------------------------
-static int PykexStrLenW(const WCHAR *s)
-{
-    int n = 0;
-    while (s[n]) n++;
-    return n;
-}
-
-static void PykexStrCpyW(WCHAR *dst, const WCHAR *src)
-{
-    while ((*dst++ = *src++)) {}
-}
-
-static void PykexLog(const char *msg)
-{
-    DWORD written;
-    HANDLE hErr = GetStdHandle(STD_ERROR_HANDLE);
-    if (hErr && hErr != INVALID_HANDLE_VALUE) {
-        DWORD n = 0;
-        while (msg[n]) n++;
-        WriteFile(hErr, msg, n, &written, NULL);
-    }
-}
-
-// directory part of path (keeps trailing backslash); in-place
-static void PykexDirNameW(WCHAR *path)
-{
-    int len = PykexStrLenW(path);
-    while (len > 0 && path[len - 1] != L'\\' && path[len - 1] != L'/') len--;
-    path[len] = 0;
-}
-
-static BOOL PykexFileExists(const WCHAR *path)
-{
-    return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-}
+#include "../pykex.h"
 
 // ----------------------------------------------------------------------------
 // interpreter resolution relative to our own location

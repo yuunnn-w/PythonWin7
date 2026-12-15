@@ -1,26 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""pe_scan.py -- PE import/export scanner + per-OS API baseline resolver.
+"""pe_scan.py -- scan one PE file's imports against a per-OS API baseline.
 
-Pure stdlib. Runs on any Windows with Python 3.8+ (including the in-tree
-Python 3.14, and including a bare Win7 target machine).
+Development-machine CLI.  The PE parsing itself lives in
+`src/pywin7gate/pe.py` (the copy that ships inside every patched tree); this
+tool only adds what a checkout has and a tree does not: the ability to read the
+baseline straight from the YY-Thunks analyzer database file
+(`assets/baseline/<arch>/<build>.txt`, INI-like `[dllname]` sections with
+`ordinal=FunctionName` lines) instead of the JSON that `tools/make_baseline.py`
+generates from it.  That is how the bundled JSON is checked against upstream.
 
-What it does
-------------
-1. Parses a PE file (.exe/.dll/.pyd): headers, sections, static import
-   descriptors, delay-load import descriptors, and the export table
-   (including forwarded exports like ``kernel32.CreateFileW``).
-2. Loads an OS API baseline from a YY-Thunks analyzer database file
-   (``assets/baseline/<arch>/<build>.txt``, INI-like: ``[dllname]`` sections,
-   ``ordinal=FunctionName`` lines). The Win7 SP1 baseline is ``6.1.7600``.
-3. Reports which imports of the scanned file are NOT resolvable on the
-   baseline OS, i.e. the exact list of "will not load on Win7" items.
-4. Optionally treats additional directories as "privately deployed DLLs":
-   any import that the baseline cannot resolve is looked up in the export
-   tables of DLLs found in those directories (this models our tree-root
-   backport pack: ucrtbase.dll, api-ms-win-*.dll, Kx*.dll, ...).
-   Forwarded exports are chased recursively (KB2999226's
-   api-ms-win-core-*.dll forward into kernel32, etc).
+What it reports
+---------------
+1. Which imports of the file are NOT resolvable on the baseline OS -- the exact
+   list of "will not load on this Windows" items.
+2. Optionally, with --extra-dir, imports that are resolved by privately
+   deployed DLLs (our tree-root backport pack: ucrtbase.dll, api-ms-win-*.dll,
+   Kx*.dll, ...).  Forwarded exports are chased recursively, because
+   KB2999226's api-ms-win-core-*.dll forward into kernel32 and friends.
 
 Usage
 -----
@@ -29,201 +26,31 @@ Usage
 
     --tree       treat every directory containing a scanned file as an
                  --extra-dir (models "DLLs next to the binary are found").
-    --config-root DIR   where Config/<arch>/<target>.txt lives
-                        (default: <repo>/tools/Config, auto-detected).
+    --config-root DIR   where <arch>/<target>.txt lives
+                        (default: <repo>/assets/baseline, auto-detected).
 
 Exit code: 0 = everything resolvable, 1 = missing imports found,
 2 = usage/parse error.
 """
-from __future__ import annotations
-
 import argparse
 import json
 import os
 import struct
 import sys
 
-# --------------------------------------------------------------------------
-# PE parsing
-# --------------------------------------------------------------------------
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "src"))
 
-MACHINE_NAMES = {0x14C: "x86", 0x8664: "x64", 0x1C0: "arm", 0xAA64: "arm64"}
+# A patched tree's interpreter preloads pywin7gate (its sitecustomize audit
+# hook) from its own Lib\; evict those so this checkout's code is used.
+for _m in [m for m in list(sys.modules)
+           if m == "pywin7gate" or m.startswith("pywin7gate.")]:
+    del sys.modules[_m]
 
-DIR_EXPORT = 0
-DIR_IMPORT = 1
-DIR_DELAY_IMPORT = 13
+from pywin7gate import pe as pemod                            # noqa: E402
+from pywin7gate.pe import ExtraDllIndex, PEError, scan_file   # noqa: E402
 
-
-class PEError(Exception):
-    pass
-
-
-class PEFile:
-    """Minimal PE32/PE32+ parser: headers, sections, imports, exports."""
-
-    def __init__(self, path: str):
-        self.path = path
-        with open(path, "rb") as f:
-            self.data = f.read()
-        d = self.data
-        if len(d) < 0x40 or d[:2] != b"MZ":
-            raise PEError("not a PE file (no MZ)")
-        self.pe_off = struct.unpack_from("<I", d, 0x3C)[0]
-        if d[self.pe_off:self.pe_off + 4] != b"PE\0\0":
-            raise PEError("no PE signature")
-        coff = self.pe_off + 4
-        (self.machine, self.nsections, _ts, _psym, _nsym,
-         self.opt_size, self.characteristics) = struct.unpack_from(
-            "<HHIIIHH", d, coff)
-        opt = coff + 20
-        self.magic = struct.unpack_from("<H", d, opt)[0]
-        if self.magic == 0x20B:
-            self.is64 = True
-            dd_base = opt + 112
-        elif self.magic == 0x10B:
-            self.is64 = False
-            dd_base = opt + 96
-        else:
-            raise PEError("unknown optional header magic 0x%x" % self.magic)
-        # subsystem / OS version (same offsets for PE32 and PE32+)
-        self.os_ver = struct.unpack_from("<HH", d, opt + 40)
-        self.subsystem_ver = struct.unpack_from("<HH", d, opt + 48)
-        self.image_size = struct.unpack_from("<I", d, opt + 56)[0]
-        self.data_dirs = []
-        for i in range(16):
-            rva, size = struct.unpack_from("<II", d, dd_base + i * 8)
-            self.data_dirs.append((rva, size))
-        # sections
-        self.sections = []
-        soff = opt + self.opt_size
-        for i in range(self.nsections):
-            base = soff + i * 40
-            name = d[base:base + 8].rstrip(b"\0").decode("ascii", "replace")
-            vs, va, rs, rp = struct.unpack_from("<IIII", d, base + 8)
-            self.sections.append((name, va, vs, rp, rs))
-
-    # -- helpers -----------------------------------------------------------
-    def rva_to_off(self, rva: int):
-        for _name, va, vs, rp, rs in self.sections:
-            if va <= rva < va + max(vs, rs):
-                return rp + (rva - va)
-        # RVAs into headers
-        if rva < 0x1000:
-            return rva
-        return None
-
-    def cstr(self, off: int) -> str:
-        end = self.data.find(b"\0", off)
-        if end < 0:
-            end = len(self.data)
-        return self.data[off:end].decode("ascii", "replace")
-
-    # -- imports -----------------------------------------------------------
-    def _read_import_dir(self, rva: int, delay: bool):
-        """Yield (dll_name, [(func_name_or_None, ordinal_or_None), ...])."""
-        out = []
-        if not rva:
-            return out
-        off = self.rva_to_off(rva)
-        if off is None:
-            return out
-        ptr_size = 8 if self.is64 else 4
-        ptr_fmt = "<Q" if self.is64 else "<I"
-        ord_flag = 0x8000000000000000 if self.is64 else 0x80000000
-        while True:
-            if delay:
-                # IMAGE_DELAYLOAD_DESCRIPTOR: attrs, name, handle, iat,
-                # ilt(unused on disk for VC), bound, unload, ts
-                (attrs, name_rva, _hmod, iat_rva, ilt_rva,
-                 _b, _u, _ts) = struct.unpack_from("<IIIIIIII", self.data, off)
-                if name_rva == 0 and iat_rva == 0:
-                    break
-                # vc delay descriptors: attrs bit 0 => addresses are RVAs
-                thunk_rva = ilt_rva or iat_rva
-                first_thunk = iat_rva
-            else:
-                (ilt_rva, _ts, _fwd, name_rva,
-                 first_thunk) = struct.unpack_from("<IIIII", self.data, off)
-                if name_rva == 0 and ilt_rva == 0:
-                    break
-                thunk_rva = ilt_rva or first_thunk
-            noff = self.rva_to_off(name_rva)
-            if noff is None:
-                break
-            dll = self.cstr(noff)
-            funcs = []
-            toff = self.rva_to_off(thunk_rva)
-            if toff is not None:
-                i = 0
-                while True:
-                    val = struct.unpack_from(ptr_fmt, self.data,
-                                             toff + i * ptr_size)[0]
-                    if val == 0:
-                        break
-                    if val & ord_flag:
-                        funcs.append((None, val & 0xFFFF))
-                    else:
-                        hint_off = self.rva_to_off(val)
-                        if hint_off is not None:
-                            funcs.append((self.cstr(hint_off + 2), None))
-                    i += 1
-                    if i > 100000:
-                        break
-            out.append((dll, funcs, first_thunk, delay))
-            off += 32 if delay else 20
-        return out
-
-    def imports(self):
-        """Static imports: list of (dll, [(name, ordinal)], iat_rva)."""
-        return [(dll, funcs, iat)
-                for dll, funcs, iat, _d in
-                self._read_import_dir(self.data_dirs[DIR_IMPORT][0], False)]
-
-    def delay_imports(self):
-        return [(dll, funcs, iat)
-                for dll, funcs, iat, _d in
-                self._read_import_dir(self.data_dirs[DIR_DELAY_IMPORT][0],
-                                      True)]
-
-    # -- exports -----------------------------------------------------------
-    def exports(self):
-        """Return {name: forward_target_or_None} and dll internal name."""
-        rva, size = self.data_dirs[DIR_EXPORT]
-        if not rva:
-            return "", {}
-        off = self.rva_to_off(rva)
-        if off is None:
-            return "", {}
-        (_fl, _ts, _mj, _mn, name_rva, _base, nfunc, nname,
-         afunc, aname, aord) = struct.unpack_from("<IIHHIIIIIII",
-                                                  self.data, off)
-        dllname = ""
-        noff = self.rva_to_off(name_rva)
-        if noff is not None:
-            dllname = self.cstr(noff)
-        result = {}
-        o_aname, o_aord, o_afunc = (self.rva_to_off(aname),
-                                    self.rva_to_off(aord),
-                                    self.rva_to_off(afunc))
-        if o_aname is None or o_aord is None or o_afunc is None:
-            return dllname, result
-        for i in range(nname):
-            try:
-                nm = self.cstr(self.rva_to_off(struct.unpack_from(
-                    "<I", self.data, o_aname + 4 * i)[0]))
-                ordi = struct.unpack_from("<H", self.data,
-                                          o_aord + 2 * i)[0]
-                frva = struct.unpack_from("<I", self.data,
-                                          o_afunc + 4 * ordi)[0]
-            except (struct.error, TypeError):
-                continue
-            fwd = None
-            if rva <= frva < rva + size:
-                foff = self.rva_to_off(frva)
-                if foff is not None:
-                    fwd = self.cstr(foff)
-            result[nm] = fwd
-        return dllname, result
+MACHINE_NAMES = pemod.MACHINE_NAMES
 
 
 # --------------------------------------------------------------------------
@@ -231,23 +58,23 @@ class PEFile:
 # --------------------------------------------------------------------------
 
 def find_config_root():
-    here = os.path.dirname(os.path.abspath(__file__))
-    # PythonWin7/tools/pe_scan.py: prefer the vendored copy at
-    # PythonWin7/assets/baseline, fall back to the repo's tools/Config.
-    for cand in (os.path.join(here, "Config"),
-                 os.path.join(os.path.dirname(here), "Config"),
-                 os.path.join(os.path.dirname(here), "assets", "baseline"),
-                 os.path.join(os.path.dirname(os.path.dirname(here)),
+    # PythonWin7/tools/pe_scan.py: the vendored copy at PythonWin7/assets/
+    # baseline is the normal answer; the other two cover a checkout that keeps
+    # the database in tools/Config (the upstream layout).
+    for cand in (os.path.join(HERE, "Config"),
+                 os.path.join(os.path.dirname(HERE), "Config"),
+                 os.path.join(os.path.dirname(HERE), "assets", "baseline"),
+                 os.path.join(os.path.dirname(os.path.dirname(HERE)),
                               "..", "tools", "Config"),
                  os.path.join(os.path.dirname(os.path.dirname(
-                     os.path.dirname(here))), "tools", "Config")):
+                     os.path.dirname(HERE))), "tools", "Config")):
         cand = os.path.normpath(cand)
         if os.path.isdir(cand):
             return cand
     return None
 
 
-def load_baseline(config_root: str, arch: str, target: str):
+def load_baseline(config_root, arch, target):
     """Return dict dll_name(lower) -> set(function names lower)."""
     path = os.path.join(config_root, arch, target + ".txt")
     if not os.path.isfile(path):
@@ -271,100 +98,8 @@ def load_baseline(config_root: str, arch: str, target: str):
 
 
 # --------------------------------------------------------------------------
-# Extra (privately deployed) DLL export index, with forward chasing
+# CLI
 # --------------------------------------------------------------------------
-
-class ExtraDllIndex:
-    def __init__(self, dirs):
-        self.by_dll = {}     # dll name (lower) -> {export: fwd}
-        self.dirs = list(dirs)
-        self._scan_dirs()
-
-    def add_dir(self, d):
-        if d and os.path.isdir(d) and d not in self.dirs:
-            self.dirs.append(d)
-            self._scan_one_dir(d)
-
-    def _scan_dirs(self):
-        for d in self.dirs:
-            self._scan_one_dir(d)
-
-    def _scan_one_dir(self, d):
-        for fn in os.listdir(d):
-            low = fn.lower()
-            if not low.endswith((".dll", ".pyd", ".exe")):
-                continue
-            if low in self.by_dll:
-                continue
-            try:
-                pe = PEFile(os.path.join(d, fn))
-                _internal, exp = pe.exports()
-            except (PEError, struct.error, OSError):
-                continue
-            self.by_dll[low] = {k.lower(): v for k, v in exp.items()}
-
-    def resolve(self, dll: str, func: str, baseline, depth=0):
-        """True if dll!func resolvable via extra dirs (chasing forwards)."""
-        if depth > 8:
-            return False
-        exp = self.by_dll.get(dll.lower())
-        if exp is None:
-            return False
-        if func.lower() not in exp:
-            return False
-        fwd = exp[func.lower()]
-        if not fwd:
-            return True  # real implementation inside this DLL
-        # forward target: "dllname.function" (dllname without .dll)
-        target, _, tfunc = fwd.partition(".")
-        tdll = target.lower() + ".dll"
-        if not tfunc:
-            return False
-        # forward into a DLL the baseline OS provides?
-        if tdll in baseline and tfunc.lower() in baseline[tdll]:
-            return True
-        # or into another extra DLL (ucrtbase etc.)
-        if self.resolve(tdll, tfunc, baseline, depth + 1):
-            return True
-        return False
-
-
-# --------------------------------------------------------------------------
-# Reporting
-# --------------------------------------------------------------------------
-
-def scan_file(path, baseline, extra):
-    pe = PEFile(path)
-    problems = []
-    covered = []
-    for kind, entries in (("import", pe.imports()),
-                          ("delay-import", pe.delay_imports())):
-        for dll, funcs, _iat in entries:
-            low = dll.lower()
-            for name, ordinal in funcs:
-                label = name if name else ("#%d" % ordinal)
-                ok = False
-                via = ""
-                if name and low in baseline and name.lower() in baseline[low]:
-                    ok = True
-                    via = "os"
-                elif name and extra.resolve(low, name, baseline):
-                    ok = True
-                    via = "tree"
-                elif not name:
-                    ok = True   # ordinal imports: cannot check; assume ok
-                    via = "os?"
-                rec = {"dll": dll, "func": label, "kind": kind, "via": via}
-                (covered if ok else problems).append(rec)
-    return {
-        "file": path,
-        "machine": MACHINE_NAMES.get(pe.machine, hex(pe.machine)),
-        "os_version": "%d.%d" % pe.os_ver,
-        "subsystem_version": "%d.%d" % pe.subsystem_ver,
-        "missing": problems,
-        "ok_count": len(covered),
-    }
-
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])

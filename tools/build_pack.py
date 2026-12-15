@@ -84,6 +84,7 @@ for _m in [m for m in list(sys.modules)
            if m == "pywin7gate" or m.startswith("pywin7gate.")]:
     del sys.modules[_m]
 
+from pywin7gate import __version__ as PYW7_VERSION        # noqa: E402
 from pywin7gate import fixers, gate, shims as shimod            # noqa: E402
 from pywin7gate import pe as pemod                          # noqa: E402
 from pywin7gate.iatpatch import (IATPatcher, PatchError,      # noqa: E402
@@ -208,14 +209,20 @@ def copy_set(files, src_dir, dst_dir, actions, dry_run, log):
         dst = os.path.join(dst_dir, f)
         if not os.path.isfile(src):
             raise SystemExit("missing source file: " + src)
-        if os.path.exists(dst):
+        # A tree packed before this component was rebuilt keeps the old
+        # binary unless the hash says otherwise (same rule as the launchers
+        # and PyKexBoot in step 7: "exists" is not "current").
+        stale = (os.path.exists(dst) and not dry_run
+                 and sha256_of(dst) != sha256_of(src))
+        if os.path.exists(dst) and not stale:
             log("  exists:  %s" % f)
             continue
         if not dry_run:
             shutil.copy2(src, dst)
         actions.append({"action": "copy", "file": f,
                         "sha256": sha256_of(src) if not dry_run else None})
-        log("  copied:  %s" % f)
+        log("  copied:  %s%s" % (f, "  (refreshed: stale build)" if stale
+                                 else ""))
 
 
 def install_launchers(tree, entries, actions, dry_run, log):
@@ -260,12 +267,18 @@ def install_launchers(tree, entries, actions, dry_run, log):
                         if not dry_run else None})
         log("  launcher:  %s (real -> %s)" % (orig, renamed))
     dst = os.path.join(tree, "PyKexBoot.dll")
-    if not os.path.exists(dst):
+    # A tree that was packed before this component was rebuilt keeps the old
+    # build, and the runtime layer is exactly the part where a stale binary is
+    # invisible: everything still starts, only the fixed behaviour is missing.
+    # Refresh on hash difference, like the launcher exes above.
+    stale = os.path.exists(dst) and not dry_run and sha256_of(dst) != sha256_of(boot)
+    if not os.path.exists(dst) or stale:
         if not dry_run:
             shutil.copy2(boot, dst)
         actions.append({"action": "copy", "file": "PyKexBoot.dll",
                         "sha256": sha256_of(boot) if not dry_run else None})
-        log("  copied:  PyKexBoot.dll")
+        log("  copied:  PyKexBoot.dll"
+            + ("  (refreshed: tree had a stale build)" if stale else ""))
 
 
 def is_launcher_installed(path):
@@ -500,10 +513,18 @@ def patch_core_dlls(tree, stems, iat_fallback_target, kx_index, baseline,
                         "imports": jobs_desc})
 
 
-_JLAB_HELPERS = '''def _suppress_loader_popups():
-    """PythonWin7: on Windows, keep a broken child process (e.g. a Win8+-only
-    node.exe found on PATH) from popping a modal loader dialog; the error
-    mode is inherited by the child.  Returns the previous mode, else None."""
+# Appended to the end of the module: the two probes are module-level names and
+# every caller resolves them at call time, so rebinding them here wraps whatever
+# the upstream bodies look like.  Anchoring inside those bodies broke when 4.6 ->
+# 4.7 re-typed the signatures -- the wrapper has no upstream text to match.
+_JLAB_WRAP = '''
+
+# --- PythonWin7 site-patch (docs/playbook.md 4b): jupyterlab probes node/yarn
+# at startup; a node.exe on PATH that this OS cannot load pops a modal loader
+# dialog inside the child and startup blocks on it.  SetErrorMode is inherited by
+# children, so the probes fail quietly instead -- same return contract.
+def _pyw7_suppress_loader_popups():
+    import os
     if os.name != "nt":
         return None
     import ctypes
@@ -514,50 +535,33 @@ _JLAB_HELPERS = '''def _suppress_loader_popups():
         SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX)
 
 
-def _restore_error_mode(prev):
+def _pyw7_restore_error_mode(prev):
     if prev is not None:
         import ctypes
         ctypes.windll.kernel32.SetErrorMode(prev)
 
 
-'''
+_pyw7_orig_node_check = _node_check
 
-# (anchor, replacement) pairs against upstream jupyterlab/commands.py 4.x
-_JLAB_SUBS = [
-    ("def _node_check(logger):",
-     _JLAB_HELPERS + "def _node_check(logger):"),
-    ('    node = which("node")\n'
-     '    try:\n'
-     '        output = subprocess.check_output([node, "node-version-check.js"], cwd=HERE)  # noqa S603\n'
-     '        logger.debug(output.decode("utf-8"))\n'
-     '    except Exception:',
-     '    node = which("node")\n'
-     '    _em = _suppress_loader_popups()\n'
-     '    try:\n'
-     '        try:\n'
-     '            output = subprocess.check_output([node, "node-version-check.js"], cwd=HERE)  # noqa S603\n'
-     '            logger.debug(output.decode("utf-8"))\n'
-     '        finally:\n'
-     '            _restore_error_mode(_em)\n'
-     '    except Exception:'),
-    ('    try:\n'
-     '        output_binary = subprocess.check_output(  # noqa S603\n'
-     '            [node, YARN_PATH, "config", "--json"],',
-     '    _em = _suppress_loader_popups()\n'
-     '    try:\n'
-     '        output_binary = subprocess.check_output(  # noqa S603\n'
-     '            [node, YARN_PATH, "config", "--json"],'),
-    ('    except Exception as e:\n'
-     '        logger.error(f"Fail to get yarn configuration. {e!s}")\n'
-     '\n'
-     '    return configuration',
-     '    except Exception as e:\n'
-     '        logger.error(f"Fail to get yarn configuration. {e!s}")\n'
-     '    finally:\n'
-     '        _restore_error_mode(_em)\n'
-     '\n'
-     '    return configuration'),
-]
+
+def _node_check(*_pyw7_args, **_pyw7_kw):
+    _pyw7_em = _pyw7_suppress_loader_popups()
+    try:
+        return _pyw7_orig_node_check(*_pyw7_args, **_pyw7_kw)
+    finally:
+        _pyw7_restore_error_mode(_pyw7_em)
+
+
+_pyw7_orig_yarn_config = _yarn_config
+
+
+def _yarn_config(*_pyw7_args, **_pyw7_kw):
+    _pyw7_em = _pyw7_suppress_loader_popups()
+    try:
+        return _pyw7_orig_yarn_config(*_pyw7_args, **_pyw7_kw)
+    finally:
+        _pyw7_restore_error_mode(_pyw7_em)
+'''
 
 
 def patch_jupyterlab_probe(tree, actions, dry_run, log):
@@ -565,7 +569,7 @@ def patch_jupyterlab_probe(tree, actions, dry_run, log):
     broken Win8+-only node.exe found on PATH (common on machines with
     Anaconda) fails silently instead of hanging startup behind a modal
     loader dialog on bare Win7.  Idempotent; skips cleanly when jupyterlab
-    is absent or its internals have drifted from the 4.x anchors."""
+    is absent or no longer defines the two probes."""
     path = os.path.join(tree, "Lib", "site-packages", "jupyterlab",
                         "commands.py")
     if not os.path.isfile(path):
@@ -574,15 +578,15 @@ def patch_jupyterlab_probe(tree, actions, dry_run, log):
     rel = os.path.relpath(path, tree)
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
-    if "_suppress_loader_popups" in text:
+    if "suppress_loader_popups" in text:      # either patch generation
         log("   already patched: %s" % rel)
         return
-    for old, new in _JLAB_SUBS:
-        if old not in text:
-            print("   !! jupyterlab commands.py layout drifted; apply the "
-                  "node-probe patch manually (docs/playbook.md)")
+    for name in ("_node_check", "_yarn_config"):
+        if not re.search(r"(?m)^def %s\(" % name, text):
+            print("   !! jupyterlab commands.py has no %s() to wrap; apply "
+                  "the node-probe patch manually (docs/playbook.md)" % name)
             return
-        text = text.replace(old, new, 1)
+    text += _JLAB_WRAP
     try:
         compile(text, path, "exec")
     except SyntaxError:
@@ -699,6 +703,7 @@ def main(argv=None):
         return 0
 
     actions = []
+    print("== PythonWin7 %s" % PYW7_VERSION)
     print("== target tree:", tree)
     if not os.path.isdir(tree):
         return print("error: not a directory: " + tree) or 2
@@ -778,6 +783,19 @@ def main(argv=None):
         print("== 6. flatten vendored *.libs + gate site-packages")
         sp = os.path.join(tree, "Lib", "site-packages")
         if os.path.isdir(sp) and not args.dry_run:
+            # A tree is re-packed after packages were upgraded, so the gate
+            # manifest from the previous run can still describe files that no
+            # longer exist (a package replaced by a newer version).  Those
+            # entries would only ever show up as fake hash problems in
+            # `verify`, so drop them before gating.
+            man = gate.load_manifest(sp)
+            gone = [rel for rel in list(man.get("files", {}))
+                    if not os.path.exists(os.path.join(sp, rel))]
+            for rel in gone:
+                del man["files"][rel]
+            if gone:
+                gate.save_manifest(man, sp)
+                print("   pruned %d stale manifest entries" % len(gone))
             for libs in fixers.find_vendored_libs(sp):
                 for dll, dirs in fixers.flatten_vendored(sp, libs, log=log):
                     for d in dirs:
@@ -825,6 +843,7 @@ def main(argv=None):
     print("== 10. write manifest + final rescan")
     if not args.dry_run:
         m = {"version": 2,
+             "toolkit": "PythonWin7 " + PYW7_VERSION,
              "when": datetime.datetime.now().isoformat(timespec="seconds"),
              "target": tree, "actions": actions}
         with open(mpath, "w", encoding="utf-8") as f:

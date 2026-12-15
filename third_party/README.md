@@ -101,3 +101,25 @@ sha256sum -c UPSTREAM-SHA256.txt
 ```
 
 手动备选：浏览器开代理访问上述 releases 页面下载，再用 `sha256sum` 对照。
+
+
+## 上游版本核对（2026-12）
+
+| 资产 | 本仓库钉住 | 上游最新 | 核对结论 |
+|---|---|---|---|
+| VxKex NEXT | 1.2.3.2462 | **1.2.3.2466**（2026-11-07） | 13 个 Kx*.dll + KexDll.dll 的**导出面逐名比对**：唯一变化是 `KxUser.dll` 增加 `initializetouchinjection` / `injecttouchinput`（2465 起的 Chromium 触摸注入 hack）；KxBase 1925 个导出、KexDll 113 个导出**完全不变**。2466 的这套二进制用 `pywin7gate.pe` 对裸 Win7 SP1 基线扫描：KxBase/KxCom/KxCrt/KxCryp/KxDx/KxMi/KxNet/KxNt/KxSChanl/KxUia/KxAdvapi/KxUser/KexDll **全部 clean**（只有它自带的 dwrw10/icuuc/msvcp_win/ucrtbase 有 Win8+ 导入，本方案不部署这些）。也就是说替换在导入面上是安全的。 |
+| YY-Thunks | v1.2.2（`YY-Thunks-Objs.zip`） | **v1.2.3**（2026-10-09） | 下载后未换入：基线 JSON 由 `tools/make_baseline.py` 从 zip 内的 `Configd.1.7600.txt` 生成，换版本等于**改验收判据本身**，需重生成基线、重跑整树扫描并在裸 Win7 上复验后才值得动。v1.2.3 原件 SHA-256：`4dc68ec8784e0afed7284e4393aec672873608161c3a5ae52faf618875d95b81`（21,838,540 B）。 |
+
+**本次决定：0.2.0 继续分发 1.2.3.2462。** 理由：对 x64 Python 树而言 2463–2466
+的功能改动（触摸注入、Chromium/浏览器兼容性修复）都不在路径上，而运行时层的
+行为已经在 2462 上完整验证过；换二进制需要重跑全套实机验收，收益为零。
+若以后要升：上面的扫描结果说明它不会引入新的不可解析导入。
+
+`KxBase!GetThreadDescription` 的栈损坏上游缺陷在 **2466 源码里仍然存在**
+（`01-Extended DLLs/KxBase/thread.c` 仍把 `&Description` 当缓冲区传给
+`NtQueryInformationThread`），见 `docs/design.md` §5.4。
+
+另外记录一条实机现象：从 GitHub 下载 `KexSetup_Release_1_2_3_2466.exe` 时，本机
+Windows Defender 把安装包标记为 infected（`certutil` 读到 `ERROR_VIRUS_INFECTED`，
+文件无法读），而解包出来的 Kx*.dll 本身没有被拦。分发给用户时如果对方机上杀软
+对未签名的 VxKex 二进制有类似反应，应把它当作部署注意事项。

@@ -16,6 +16,14 @@ if errorlevel 1 exit /b 1
 set CFLAGS=/nologo /O1 /GS- /W3 /D_UNICODE /DUNICODE /DWIN32_LEAN_AND_MEAN
 set LFLAGS=/nologo /NODEFAULTLIB /MACHINE:X64 /DLL kernel32.lib
 
+rem refresh the generated redirect table (single source: pywin7gate.fixers)
+py -3 ..\..\tools\gen_redirects.py >nul 2>nul
+if errorlevel 1 python ..\..\tools\gen_redirects.py >nul 2>nul
+if not exist redirects_gen.inc (
+    echo redirects_gen.inc missing -- run tools\gen_redirects.py first
+    exit /b 1
+)
+
 echo --- building PyKexBoot.dll ---
 cl %CFLAGS% PyKexBoot.c /FePyKexBoot.dll /link %LFLAGS% /ENTRY:DllMain || goto :fail
 

@@ -1,0 +1,4205 @@
+# PythonWin7 0.2.0 release lock -- Python 3.12 x64 on Windows (958 packages)
+# Generated from examples/requirements.txt with:
+#   uv pip compile examples/requirements.txt --python-version 3.12 --python-platform windows -o examples/lock_cp312.txt
+# Date: 2026-12-15
+# Rule: the core stack must be newest; every other package is tried at its own
+# newest too, and the ones that cannot get there are recorded with the
+# resolver's reason -- see docs/packages.md ("已知压制").
+# Deliberate caps inside requirements.txt: pyinstaller<6 (Win7 support),
+# cadquery==2.8.0 (keeps the CAD stack newest; it pins vtk==9.6.2),
+# cachetools<8 (what lets mlflow 3.x / pymc 6.x be current at all).
+# Install:
+#   uv pip install --python <tree>\python.exe -r lock_cp312.txt --exact
+# (the '# via' annotations below are uv's provenance notes)
+a2a-sdk==1.4.1
+    # via -r examples/requirements.txt
+absl-py==2.5.1
+    # via tensorboard
+accelerate==1.16.0
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+    #   peft
+acoular==26.8
+    # via -r examples/requirements.txt
+acoustics==0.2.6
+    # via -r examples/requirements.txt
+adjusttext==1.4.0
+    # via -r examples/requirements.txt
+aerosandbox==4.2.10
+    # via
+    #   -r examples/requirements.txt
+    #   neuralfoil
+aiofile==3.14.0
+    # via py-key-value-aio
+aiofiles==25.1.0
+    # via nicegui
+aiohappyeyeballs==2.7.1
+    # via aiohttp
+aiohttp==3.14.5
+    # via
+    #   -r examples/requirements.txt
+    #   aiohttp-retry
+    #   fsspec
+    #   instructor
+    #   kubernetes
+    #   langchain-community
+    #   litellm
+    #   mlflow
+    #   nicegui
+    #   papermill
+    #   python-socketio
+    #   wslink
+aiohttp-retry==2.9.1
+    # via kubernetes
+aiologic==0.17.1
+    # via culsans
+aiosignal==1.4.0
+    # via aiohttp
+aiosqlite==0.22.1
+    # via
+    #   -r examples/requirements.txt
+    #   asyncua
+    #   langgraph-checkpoint-sqlite
+alabaster==1.0.0
+    # via sphinx
+albucore==0.0.24
+    # via albumentations
+albumentations==2.0.8
+    # via -r examples/requirements.txt
+alembic==1.20.1
+    # via
+    #   -r examples/requirements.txt
+    #   mlflow
+    #   optuna
+altair==6.4.0
+    # via
+    #   -r examples/requirements.txt
+    #   streamlit
+altgraph==0.17.5
+    # via pyinstaller
+ambiance==1.3.1
+    # via -r examples/requirements.txt
+amqp==5.4.2
+    # via kombu
+annotated-doc==0.0.7
+    # via
+    #   fastapi
+    #   typer
+annotated-types==0.8.0
+    # via pydantic
+ansi2html==1.9.5
+    # via jupyter-dash
+ansys-dpf-core==0.16.3
+    # via -r examples/requirements.txt
+ansys-tools-common==0.5.4
+    # via ansys-dpf-core
+anthropic==2.21.0
+    # via
+    #   -r examples/requirements.txt
+    #   langchain-anthropic
+anyio==4.16.0
+    # via
+    #   anthropic
+    #   asyncua
+    #   elasticsearch
+    #   fastapi
+    #   gradio
+    #   httpx
+    #   httpx2
+    #   jupyter-server
+    #   langsmith
+    #   litellm
+    #   mcp
+    #   mlflow-skinny
+    #   nicegui
+    #   openai
+    #   py-key-value-aio
+    #   sse-starlette
+    #   starlette
+    #   streamlit
+    #   watchfiles
+appdirs==1.4.4
+    # via
+    #   pyshark
+    #   ragas
+apscheduler==3.11.3
+    # via -r examples/requirements.txt
+argon2-cffi==25.1.0
+    # via
+    #   jupyter-server
+    #   minio
+argon2-cffi-bindings==26.2.0
+    # via argon2-cffi
+argparse-addons==0.12.0
+    # via cantools
+arrow==1.4.0
+    # via isoduration
+arviz==1.3.0
+    # via pymc
+arviz-base==1.3.1
+    # via
+    #   arviz
+    #   arviz-plots
+    #   arviz-stats
+arviz-plots==1.3.2
+    # via arviz
+arviz-stats==1.3.3
+    # via
+    #   arviz
+    #   arviz-plots
+asgiref==3.13.0
+    # via
+    #   django
+    #   shiny
+ast-serialize==0.13.1
+    # via mypy
+asteval==1.0.10
+    # via -r examples/requirements.txt
+asttokens==3.0.2
+    # via
+    #   icecream
+    #   stack-data
+async-lru==2.5.0
+    # via jupyterlab
+asyncua==2.2.0
+    # via -r examples/requirements.txt
+attrs==26.1.0
+    # via
+    #   aiohttp
+    #   cyclopts
+    #   jsonlines
+    #   jsonschema
+    #   jsonschema-path
+    #   outcome
+    #   referencing
+    #   trio
+authlib==1.9.11
+    # via
+    #   -r examples/requirements.txt
+    #   mcp-use
+autogen-agentchat==0.7.5
+    # via
+    #   -r examples/requirements.txt
+    #   pyautogen
+autogen-core==0.7.5
+    # via
+    #   -r examples/requirements.txt
+    #   autogen-agentchat
+    #   autogen-ext
+autogen-ext==0.7.5
+    # via -r examples/requirements.txt
+autograd==1.9.1
+    # via
+    #   autograd-gamma
+    #   reliability
+autograd-gamma==0.5.0
+    # via reliability
+av==19.1.0
+    # via
+    #   -r examples/requirements.txt
+    #   faster-whisper
+    #   supervision
+aviary==1.0.1
+    # via -r examples/requirements.txt
+azure-core==1.41.0
+    # via azure-storage-blob
+azure-storage-blob==12.31.1
+    # via -r examples/requirements.txt
+babel==2.19.0
+    # via
+    #   docxcompose
+    #   jupyterlab-server
+    #   mkdocs-material
+    #   sphinx
+backports-zstd==1.9.0
+    # via py7zr
+backrefs==8.3.2
+    # via mkdocs-material
+bandit==1.9.4
+    # via -r examples/requirements.txt
+bcrypt==5.1.0
+    # via
+    #   chromadb
+    #   paramiko
+beartype==0.23.1
+    # via py-key-value-aio
+beautifulsoup4==4.15.0
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+    #   extract-msg
+    #   markdownify
+    #   markitdown
+    #   nbconvert
+    #   sofar
+better-optimize==0.5.1
+    # via pymc
+bidict==0.24.1
+    # via python-socketio
+billiard==4.3.2
+    # via celery
+bitstruct==8.24.0
+    # via cantools
+black==26.12.0
+    # via -r examples/requirements.txt
+bleach==6.4.0
+    # via -r examples/requirements.txt
+blinker==1.9.0
+    # via flask
+blis==1.3.4
+    # via thinc
+blosc2==4.17.0
+    # via tables
+bokeh==3.10.2
+    # via
+    #   -r examples/requirements.txt
+    #   holoviews
+    #   hvplot
+    #   panel
+    #   panel-material-ui
+boltons==26.2.0
+    # via -r examples/requirements.txt
+boto3==1.45.0
+    # via
+    #   -r examples/requirements.txt
+    #   litellm
+botocore==1.45.0
+    # via
+    #   boto3
+    #   s3transfer
+bottleneck==1.6.1
+    # via -r examples/requirements.txt
+brotli==1.2.1
+    # via
+    #   fonttools
+    #   geventhttpclient
+    #   gradio
+    #   py7zr
+build==1.6.1
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   pip-tools
+cached-property==2.0.1
+    # via exchangelib
+cachetools==7.3.6
+    # via
+    #   -r examples/requirements.txt
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   premailer
+    #   py-key-value-aio
+    #   pymc
+cadquery==2.8.0
+    # via -r examples/requirements.txt
+cadquery-ocp==7.9.3.1.1
+    # via cadquery
+cadquery-ocp-proxy==7.9.3.1.1
+    # via cadquery-ocp
+caio==1.0.0
+    # via aiofile
+camelot-py==2.2.0
+    # via -r examples/requirements.txt
+cantools==46.0.0
+    # via -r examples/requirements.txt
+casadi==3.8.2
+    # via
+    #   aerosandbox
+    #   cadquery
+catalogue==2.0.10
+    # via
+    #   spacy
+    #   srsly
+    #   thinc
+catboost==1.2.10
+    # via -r examples/requirements.txt
+category-encoders==2.13.0
+    # via -r examples/requirements.txt
+celery==5.6.3
+    # via -r examples/requirements.txt
+certifi==2026.11.20
+    # via
+    #   curl-cffi
+    #   databricks-sdk
+    #   docling-slim
+    #   elastic-transport
+    #   fastmcp-slim
+    #   geventhttpclient
+    #   httpcore
+    #   httpx
+    #   kubernetes
+    #   langchain-core
+    #   langchain-openai
+    #   litellm
+    #   locust
+    #   markitdown
+    #   minio
+    #   netcdf4
+    #   openai-agents
+    #   pyogrio
+    #   pyproj
+    #   requests
+    #   selenium
+cffi==2.1.1
+    # via
+    #   argon2-cffi-bindings
+    #   clarabel
+    #   cryptography
+    #   curl-cffi
+    #   gevent
+    #   pynacl
+    #   soundcard
+    #   sounddevice
+    #   soundfile
+    #   trio
+    #   vosk
+    #   weasyprint
+cfgv==3.5.0
+    # via pre-commit
+cftime==1.6.6.1
+    # via netcdf4
+chardet==7.7.0
+    # via encutils
+charset-normalizer==3.5.3
+    # via
+    #   -r examples/requirements.txt
+    #   markitdown
+    #   pdfminer-six
+    #   reportlab
+    #   requests
+chinese-calendar==1.12.1
+    # via -r examples/requirements.txt
+choreographer==1.4.0
+    # via kaleido
+chromadb==1.5.9
+    # via
+    #   -r examples/requirements.txt
+    #   langchain-chroma
+clarabel==0.11.1
+    # via cvxpy
+click==8.5.1
+    # via
+    #   -r examples/requirements.txt
+    #   ansys-tools-common
+    #   black
+    #   camelot-py
+    #   celery
+    #   click-default-group
+    #   click-didyoumean
+    #   click-plugins
+    #   click-repl
+    #   dask
+    #   drissionpage
+    #   flask
+    #   huggingface-hub
+    #   instructor
+    #   litellm
+    #   magika
+    #   marimo
+    #   mkdocs
+    #   mlflow-skinny
+    #   nidaqmx
+    #   nltk
+    #   papermill
+    #   pip-tools
+    #   python-oxmsg
+    #   shiny
+    #   spacy
+    #   sqlite-utils
+    #   streamlit
+    #   uvicorn
+    #   weasel
+click-default-group==1.2.4
+    # via sqlite-utils
+click-didyoumean==0.3.1
+    # via celery
+click-plugins==1.1.1.2
+    # via celery
+click-repl==0.4.1
+    # via celery
+cloudpathlib==0.26.0
+    # via weasel
+cloudpickle==3.1.3
+    # via
+    #   dask
+    #   joblib
+    #   mlflow-skinny
+    #   pymc
+    #   shap
+    #   tsfresh
+cobble==0.1.4
+    # via mammoth
+colorama==0.4.6
+    # via
+    #   -r examples/requirements.txt
+    #   bandit
+    #   build
+    #   colorlog
+    #   icecream
+    #   ipython
+    #   loguru
+    #   mkdocs
+    #   mkdocs-material
+    #   nbdime
+    #   pyqtgraph
+    #   pytest
+    #   qrcode
+    #   sphinx
+    #   tqdm
+    #   typer
+    #   wasabi
+colorcet==3.2.1
+    # via
+    #   holoviews
+    #   hvplot
+colorclass==2.2.2
+    # via oletools
+colorlog==6.12.0
+    # via
+    #   optuna
+    #   rapidocr
+comm==0.2.3
+    # via
+    #   dash
+    #   ipykernel
+    #   ipywidgets
+compressed-rtf==1.0.7
+    # via extract-msg
+comtypes==1.5.0
+    # via
+    #   -r examples/requirements.txt
+    #   pyautocad
+    #   pywinauto
+    #   uiautomation
+confection==1.3.4
+    # via
+    #   spacy
+    #   thinc
+    #   weasel
+configargparse==1.10.2
+    # via
+    #   locust
+    #   open3d
+contourpy==1.4.0
+    # via matplotlib
+control==0.10.2
+    # via -r examples/requirements.txt
+coolprop==8.1.0
+    # via -r examples/requirements.txt
+coverage==7.18.0
+    # via
+    #   -r examples/requirements.txt
+    #   pytest-cov
+crccheck==1.3.1
+    # via cantools
+croniter==7.0.0
+    # via -r examples/requirements.txt
+cryptography==50.0.2
+    # via
+    #   asyncua
+    #   authlib
+    #   azure-storage-blob
+    #   google-auth
+    #   joserfc
+    #   mlflow
+    #   modelscope-hub
+    #   msoffcrypto-tool
+    #   oracledb
+    #   paramiko
+    #   pdfminer-six
+    #   pyjwt
+    #   pyspnego
+    #   requests-ntlm
+    #   smbprotocol
+cssselect==1.6.0
+    # via
+    #   drissionpage
+    #   premailer
+cssselect2==0.10.1
+    # via weasyprint
+cssutils==2.15.0
+    # via premailer
+ctranslate2==4.9.3
+    # via faster-whisper
+culsans==0.11.0
+    # via a2a-sdk
+curl-cffi==0.17.1
+    # via -r examples/requirements.txt
+customtkinter==6.0.0
+    # via -r examples/requirements.txt
+cvxpy==1.9.4
+    # via -r examples/requirements.txt
+cycler==0.12.1
+    # via
+    #   matplotlib
+    #   yellowbrick
+cyclopts==5.7.6
+    # via
+    #   fastmcp-slim
+    #   pyvista
+cymem==2.0.16
+    # via
+    #   preshed
+    #   spacy
+    #   thinc
+cython==3.3.2
+    # via -r examples/requirements.txt
+cytriangle==3.0.2
+    # via sectionproperties
+darkdetect==0.8.0
+    # via customtkinter
+darts==0.48.1
+    # via -r examples/requirements.txt
+dash==4.5.2
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter-dash
+    #   open3d
+dask==2026.11.0
+    # via -r examples/requirements.txt
+databricks-sdk==0.176.0
+    # via
+    #   mlflow-skinny
+    #   mlflow-tracing
+datasets==5.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   ragas
+dateparser==1.5.1
+    # via -r examples/requirements.txt
+debugpy==1.8.22
+    # via ipykernel
+decorator==5.3.2
+    # via
+    #   fabric
+    #   ipdb
+    #   librosa
+deepdiff==9.3.0
+    # via pyfar
+defusedxml==0.7.1
+    # via
+    #   docling-core
+    #   docling-slim
+    #   exchangelib
+    #   markitdown
+    #   nbconvert
+    #   nltk
+    #   odfpy
+    #   pypiserver
+    #   supervision
+deprecated==3.0.1
+    # via fabric
+deprecation==2.1.0
+    # via nidaqmx
+dill==0.4.1
+    # via
+    #   aerosandbox
+    #   datasets
+    #   multiprocess
+diskcache==5.6.3
+    # via
+    #   -r examples/requirements.txt
+    #   ragas
+distlib==0.4.5
+    # via virtualenv
+distro==1.9.0
+    # via
+    #   langsmith
+    #   posthog
+django==6.1.4
+    # via -r examples/requirements.txt
+dnspython==2.9.2
+    # via
+    #   -r examples/requirements.txt
+    #   email-validator
+    #   exchangelib
+    #   pymongo
+docker==7.2.0
+    # via mlflow
+doclang==0.11.0
+    # via docling-core
+docling==2.159.0
+    # via -r examples/requirements.txt
+docling-core==2.110.0
+    # via
+    #   docling-parse
+    #   docling-slim
+docling-ibm-models==4.0.5
+    # via docling-slim
+docling-parse==7.29.1
+    # via docling-slim
+docling-slim==2.159.0
+    # via docling
+docstring-parser==0.18.0
+    # via
+    #   anthropic
+    #   cyclopts
+    #   instructor
+docutils==0.22.4
+    # via
+    #   marimo
+    #   nicegui
+    #   sphinx
+docxcompose==2.2.0
+    # via -r examples/requirements.txt
+docxtpl==0.20.2
+    # via -r examples/requirements.txt
+donfig==0.8.1.post1
+    # via zarr
+drissionget==1.2.1
+    # via drissionpage
+drissionpage==4.1.1.4
+    # via -r examples/requirements.txt
+drissionrecord==2.0.2
+    # via
+    #   drissionget
+    #   drissionpage
+duckdb==2.0.1
+    # via -r examples/requirements.txt
+dulwich==1.2.22
+    # via -r examples/requirements.txt
+durationpy==0.12
+    # via kubernetes
+dymos==1.16.0
+    # via aviary
+easygui==0.98.3
+    # via oletools
+easyocr==1.7.2
+    # via -r examples/requirements.txt
+ebcdic==2.0.1
+    # via extract-msg
+einops==0.8.2
+    # via -r examples/requirements.txt
+elastic-transport==9.6.0
+    # via elasticsearch
+elasticsearch==9.6.1
+    # via -r examples/requirements.txt
+email-validator==2.4.0
+    # via pydantic
+encutils==1.0.0
+    # via cssutils
+entrypoints==0.4.2
+    # via papermill
+et-xmlfile==2.0.0
+    # via openpyxl
+exceptiongroup==1.3.2
+    # via fastmcp-slim
+exchangelib==5.6.0
+    # via -r examples/requirements.txt
+execnet==2.1.2
+    # via pytest-xdist
+executing==2.3.0
+    # via
+    #   icecream
+    #   stack-data
+extract-msg==0.58.3
+    # via -r examples/requirements.txt
+ezdxf==1.4.5
+    # via
+    #   -r examples/requirements.txt
+    #   cadquery
+fabric==3.2.3
+    # via -r examples/requirements.txt
+faiss-cpu==1.16.1
+    # via -r examples/requirements.txt
+faker==40.69.0
+    # via
+    #   -r examples/requirements.txt
+    #   polyfactory
+fastapi==0.168.1
+    # via
+    #   -r examples/requirements.txt
+    #   gradio
+    #   mlflow-skinny
+    #   nicegui
+faster-whisper==1.2.1
+    # via -r examples/requirements.txt
+fastjsonschema==2.22.3
+    # via nbformat
+fastmcp==4.2.9
+    # via -r examples/requirements.txt
+fastmcp-slim==4.2.9
+    # via fastmcp
+fasttext-wheel==0.9.2
+    # via -r examples/requirements.txt
+fastuuid==0.14.0
+    # via litellm
+fatpack==0.7.8
+    # via
+    #   -r examples/requirements.txt
+    #   flife
+feature-engine==1.9.4
+    # via -r examples/requirements.txt
+filelock==4.6.1
+    # via
+    #   -r examples/requirements.txt
+    #   datasets
+    #   huggingface-hub
+    #   litellm
+    #   modelscope
+    #   modelscope-hub
+    #   pytensor
+    #   python-discovery
+    #   tldextract
+    #   torch
+    #   virtualenv
+filetype==1.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+fipy==4.0.3
+    # via -r examples/requirements.txt
+fire==0.7.1
+    # via
+    #   -r examples/requirements.txt
+    #   pdf2docx
+flaml==2.8.0
+    # via -r examples/requirements.txt
+flask==3.1.3
+    # via
+    #   -r examples/requirements.txt
+    #   dash
+    #   flask-cors
+    #   flask-login
+    #   jupyter-dash
+    #   locust
+    #   mlflow
+    #   open3d
+flask-cors==6.0.5
+    # via
+    #   locust
+    #   mlflow
+flask-login==0.6.3
+    # via locust
+flatbuffers==26.12.11
+    # via onnxruntime
+flexcache==0.3
+    # via pint
+flexparser==0.4
+    # via pint
+flife==3.0.1
+    # via -r examples/requirements.txt
+fluids==1.3.1
+    # via -r examples/requirements.txt
+fonttools==4.69.1
+    # via
+    #   ezdxf
+    #   fpdf2
+    #   matplotlib
+    #   pdf2docx
+    #   pikepdf
+    #   weasyprint
+formulaic==1.2.2
+    # via statsmodels
+fpdf2==2.9.0
+    # via
+    #   -r examples/requirements.txt
+    #   ocrmypdf
+fqdn==1.6.0
+    # via jsonschema
+freezegun==1.5.5
+    # via -r examples/requirements.txt
+frozenlist==1.8.0
+    # via
+    #   aiohttp
+    #   aiosignal
+fsspec==2026.9.0
+    # via
+    #   -r examples/requirements.txt
+    #   dask
+    #   datasets
+    #   gradio-client
+    #   huggingface-hub
+    #   lightning
+    #   pytorch-lightning
+    #   torch
+gensim==4.4.0
+    # via -r examples/requirements.txt
+geopandas==1.2.1
+    # via -r examples/requirements.txt
+gevent==26.9.0
+    # via
+    #   geventhttpclient
+    #   locust
+geventhttpclient==2.6.2
+    # via locust
+ghp-import==2.1.0
+    # via mkdocs
+gitdb==4.0.12
+    # via gitpython
+gitpython==3.2.1
+    # via
+    #   -r examples/requirements.txt
+    #   mlflow-skinny
+    #   nbdime
+gmsh==4.15.2
+    # via
+    #   -r examples/requirements.txt
+    #   pygmsh
+google-api-core==2.33.0
+    # via a2a-sdk
+google-auth==2.63.6
+    # via
+    #   databricks-sdk
+    #   google-api-core
+google-crc32c==1.9.1
+    # via zarr
+googleapis-common-protos==1.75.0
+    # via
+    #   a2a-sdk
+    #   google-api-core
+    #   opentelemetry-exporter-otlp-proto-grpc
+gradio==6.33.0
+    # via -r examples/requirements.txt
+gradio-client==2.7.2
+    # via
+    #   gradio
+    #   hf-gradio
+graphene==3.4
+    # via mlflow
+graphql-core==3.2.14
+    # via
+    #   graphene
+    #   graphql-relay
+graphql-relay==3.2.0
+    # via graphene
+graphviz==0.21
+    # via
+    #   -r examples/requirements.txt
+    #   catboost
+greenlet==3.5.6
+    # via
+    #   gevent
+    #   playwright
+griffelib==2.4.1
+    # via
+    #   fastmcp-slim
+    #   openai-agents
+groovy==0.1.2
+    # via gradio
+grpcio==1.86.1
+    # via
+    #   -r examples/requirements.txt
+    #   ansys-dpf-core
+    #   chromadb
+    #   grpcio-tools
+    #   opentelemetry-exporter-otlp-proto-grpc
+    #   tensorboard
+grpcio-tools==1.71.2
+    # via -r examples/requirements.txt
+h11==0.16.0
+    # via
+    #   httpcore
+    #   httpcore2
+    #   nicegui
+    #   uvicorn
+    #   wsproto
+h2==4.4.1
+    # via httpx
+h5py==3.16.0
+    # via
+    #   -r examples/requirements.txt
+    #   pylife
+    #   sdynpy
+hdbscan==0.8.44
+    # via -r examples/requirements.txt
+hf-gradio==0.4.1
+    # via gradio
+hf-xet==1.8.2
+    # via huggingface-hub
+highspy==1.16.1
+    # via cvxpy
+hightime==1.0.0
+    # via
+    #   nidaqmx
+    #   nitypes
+holidays==0.110
+    # via darts
+holoviews==1.23.2
+    # via hvplot
+hpack==4.2.0
+    # via h2
+html5lib==1.1
+    # via -r examples/requirements.txt
+htmltools==0.7.0
+    # via
+    #   shiny
+    #   shinychat
+httpcore==1.0.9
+    # via httpx
+httpcore2==2.18.1
+    # via httpx2
+httptools==0.9.0
+    # via uvicorn
+httpx==0.29.0
+    # via
+    #   -r examples/requirements.txt
+    #   a2a-sdk
+    #   blosc2
+    #   chromadb
+    #   docling-slim
+    #   gradio
+    #   gradio-client
+    #   instructor
+    #   langchain-core
+    #   langgraph-sdk
+    #   litellm
+    #   mcp-use
+    #   ollama
+    #   safehttpx
+httpx-sse==0.4.3
+    # via langchain-community
+httpx2==2.18.1
+    # via
+    #   anthropic
+    #   fastmcp-slim
+    #   huggingface-hub
+    #   jupyterlab
+    #   langsmith
+    #   mcp
+    #   nicegui
+    #   openai
+    #   openai-agents
+    #   ultralytics-platform
+    #   weasel
+huey==3.5.5
+    # via mlflow
+huggingface-hub==2.7.0
+    # via
+    #   -r examples/requirements.txt
+    #   accelerate
+    #   datasets
+    #   docling-ibm-models
+    #   docling-slim
+    #   faster-whisper
+    #   gradio
+    #   gradio-client
+    #   kernels
+    #   langchain-huggingface
+    #   litellm
+    #   optimum
+    #   peft
+    #   sentence-transformers
+    #   timm
+    #   tokenizers
+    #   transformers
+humanize==4.17.0
+    # via -r examples/requirements.txt
+hvplot==0.13.0
+    # via aviary
+hyperframe==6.1.0
+    # via h2
+hypothesis==6.173.3
+    # via -r examples/requirements.txt
+icecream==2.3.1
+    # via -r examples/requirements.txt
+identify==2.6.20
+    # via pre-commit
+idna==3.22
+    # via
+    #   anyio
+    #   email-validator
+    #   httpx
+    #   httpx2
+    #   instructor
+    #   jsonschema
+    #   nicegui
+    #   requests
+    #   tldextract
+    #   trio
+    #   yarl
+ifaddr==0.2.0
+    # via nicegui
+imagehash==5.0.3
+    # via -r examples/requirements.txt
+imageio==2.38.2
+    # via
+    #   -r examples/requirements.txt
+    #   scikit-image
+imageio-ffmpeg==0.8.2
+    # via -r examples/requirements.txt
+imagesize==2.0.1
+    # via sphinx
+imapclient==4.3.0
+    # via -r examples/requirements.txt
+imbalanced-learn==0.14.2
+    # via -r examples/requirements.txt
+img2pdf==0.6.3
+    # via
+    #   -r examples/requirements.txt
+    #   ocrmypdf
+importlib-metadata==8.9.0
+    # via
+    #   ansys-dpf-core
+    #   dash
+    #   litellm
+    #   mlflow-skinny
+importlib-resources==7.1.0
+    # via
+    #   aviary
+    #   chromadb
+    #   sweetviz
+inflate64==1.0.4
+    # via py7zr
+iniconfig==2.3.1
+    # via pytest
+installer==1.1.0
+    # via nab-project
+instructor==1.18.0
+    # via
+    #   -r examples/requirements.txt
+    #   ragas
+interface-meta==2.0.1
+    # via formulaic
+invoke==2.2.1
+    # via
+    #   fabric
+    #   paramiko
+ipdb==0.13.13
+    # via -r examples/requirements.txt
+ipykernel==7.4.0
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter
+    #   jupyter-console
+    #   jupyter-dash
+    #   jupyterlab
+ipympl==0.10.0
+    # via -r examples/requirements.txt
+ipython==9.19.1
+    # via
+    #   -r examples/requirements.txt
+    #   ipdb
+    #   ipykernel
+    #   ipympl
+    #   ipywidgets
+    #   jupyter-console
+    #   jupyter-dash
+ipython-pygments-lexers==1.2.0
+    # via ipython
+ipywidgets==8.1.9
+    # via
+    #   -r examples/requirements.txt
+    #   ipympl
+    #   jupyter
+    #   open3d
+    #   rich
+isodate==0.7.2
+    # via
+    #   azure-storage-blob
+    #   exchangelib
+isoduration==20.11.0
+    # via jsonschema
+isort==9.0.2
+    # via -r examples/requirements.txt
+itables==2.9.2
+    # via -r examples/requirements.txt
+itsdangerous==2.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   flask
+    #   marimo
+    #   nicegui
+    #   streamlit
+janus==2.1.1
+    # via dash
+jaraco-classes==3.4.0
+    # via keyring
+jaraco-context==6.1.2
+    # via keyring
+jaraco-functools==4.6.0
+    # via keyring
+jedi==0.20.2
+    # via
+    #   ipython
+    #   marimo
+jieba==0.42.1
+    # via -r examples/requirements.txt
+jinja2==3.1.6
+    # via
+    #   -r examples/requirements.txt
+    #   altair
+    #   bokeh
+    #   docxtpl
+    #   flask
+    #   gradio
+    #   instructor
+    #   jupyter-server
+    #   jupyterlab
+    #   jupyterlab-server
+    #   litellm
+    #   mkdocs
+    #   mkdocs-material
+    #   nbconvert
+    #   nbdime
+    #   nicegui
+    #   osqp
+    #   pydeck
+    #   pyecharts
+    #   pytest-html
+    #   spacy
+    #   sphinx
+    #   sweetviz
+    #   torch
+jiter==0.18.0
+    # via
+    #   anthropic
+    #   instructor
+    #   openai
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
+joblib==1.6.0
+    # via
+    #   -r examples/requirements.txt
+    #   better-optimize
+    #   darts
+    #   hdbscan
+    #   imbalanced-learn
+    #   librosa
+    #   mlxtend
+    #   nltk
+    #   noisereduce
+    #   osqp
+    #   pynndescent
+    #   pyod
+    #   scikit-learn
+    #   scikit-optimize
+joserfc==1.8.0
+    # via
+    #   authlib
+    #   fastmcp-slim
+jsbsim==1.3.3
+    # via -r examples/requirements.txt
+json-rpc==1.15.3
+    # via a2a-sdk
+json5==0.17.3
+    # via jupyterlab-server
+jsonlines==4.0.0
+    # via -r examples/requirements.txt
+jsonpatch==1.49
+    # via langchain-core
+jsonpointer==3.12
+    # via
+    #   jsonpatch
+    #   jsonschema
+    #   langchain-core
+jsonref==1.1.0
+    # via
+    #   autogen-core
+    #   docling-core
+    #   fastmcp-slim
+jsonschema==4.26.0
+    # via
+    #   -r examples/requirements.txt
+    #   altair
+    #   chromadb
+    #   docling-core
+    #   docling-slim
+    #   fastmcp-slim
+    #   jupyter-events
+    #   jupyterlab-server
+    #   litellm
+    #   mcp
+    #   nbformat
+    #   pikepdf
+jsonschema-path==0.5.0
+    # via fastmcp-slim
+jsonschema-pydantic==0.6
+    # via mcp-use
+jsonschema-specifications==2025.9.1
+    # via jsonschema
+jupyter==1.1.1
+    # via -r examples/requirements.txt
+jupyter-builder==1.4.0
+    # via
+    #   jupyterlab
+    #   notebook
+jupyter-client==8.10.0
+    # via
+    #   ipykernel
+    #   jupyter-console
+    #   jupyter-server
+    #   nbclient
+    #   voila
+jupyter-console==6.6.3
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter
+jupyter-core==5.9.1
+    # via
+    #   ipykernel
+    #   jupyter-builder
+    #   jupyter-client
+    #   jupyter-console
+    #   jupyter-server
+    #   jupyterlab
+    #   nbclient
+    #   nbconvert
+    #   nbformat
+    #   voila
+jupyter-dash==0.4.2
+    # via -r examples/requirements.txt
+jupyter-events==0.12.1
+    # via jupyter-server
+jupyter-lsp==2.3.1
+    # via jupyterlab
+jupyter-server==2.21.2
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter-lsp
+    #   jupyterlab
+    #   jupyterlab-server
+    #   nbdime
+    #   notebook
+    #   notebook-shim
+    #   voila
+jupyter-server-terminals==0.5.4
+    # via jupyter-server
+jupyterlab==4.7.0
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter
+    #   notebook
+jupyterlab-pygments==0.3.0
+    # via nbconvert
+jupyterlab-server==2.29.0
+    # via
+    #   jupyterlab
+    #   notebook
+    #   voila
+jupyterlab-widgets==3.0.17
+    # via ipywidgets
+jupytext==1.19.8
+    # via -r examples/requirements.txt
+kafka-python==3.0.13
+    # via -r examples/requirements.txt
+kaleido==1.5.2
+    # via -r examples/requirements.txt
+kernels==0.19.1
+    # via transformers
+keyring==25.7.0
+    # via -r examples/requirements.txt
+kiwisolver==1.5.1
+    # via matplotlib
+kombu==5.7.0
+    # via celery
+kornia==0.9.2
+    # via -r examples/requirements.txt
+kornia-rs==0.2.0
+    # via kornia
+kubernetes==37.0.3
+    # via chromadb
+langchain==1.7.0
+    # via
+    #   -r examples/requirements.txt
+    #   mcp-use
+    #   ragas
+langchain-anthropic==1.9.1
+    # via -r examples/requirements.txt
+langchain-chroma==1.2.0
+    # via -r examples/requirements.txt
+langchain-classic==1.1.0
+    # via langchain-community
+langchain-community==0.4.2
+    # via
+    #   -r examples/requirements.txt
+    #   ragas
+langchain-core==1.9.5
+    # via
+    #   -r examples/requirements.txt
+    #   langchain
+    #   langchain-anthropic
+    #   langchain-chroma
+    #   langchain-classic
+    #   langchain-community
+    #   langchain-huggingface
+    #   langchain-mcp-adapters
+    #   langchain-ollama
+    #   langchain-openai
+    #   langchain-text-splitters
+    #   langgraph
+    #   langgraph-checkpoint
+    #   langgraph-prebuilt
+    #   langgraph-sdk
+    #   ragas
+langchain-huggingface==1.3.0
+    # via -r examples/requirements.txt
+langchain-mcp-adapters==0.3.1
+    # via -r examples/requirements.txt
+langchain-ollama==1.2.0
+    # via -r examples/requirements.txt
+langchain-openai==1.8.10
+    # via
+    #   -r examples/requirements.txt
+    #   ragas
+langchain-protocol==0.0.22
+    # via
+    #   langchain-core
+    #   langgraph-sdk
+langchain-text-splitters==1.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   langchain-classic
+langcodes==3.5.1
+    # via docling-slim
+langgraph==1.3.3
+    # via
+    #   -r examples/requirements.txt
+    #   langchain
+langgraph-checkpoint==4.4.0
+    # via
+    #   -r examples/requirements.txt
+    #   langgraph
+    #   langgraph-checkpoint-sqlite
+    #   langgraph-prebuilt
+langgraph-checkpoint-sqlite==3.2.0
+    # via -r examples/requirements.txt
+langgraph-prebuilt==1.1.3
+    # via langgraph
+langgraph-sdk==0.4.17
+    # via langgraph
+langsmith==0.16.12
+    # via
+    #   langchain-classic
+    #   langchain-community
+    #   langchain-core
+lark==1.3.1
+    # via
+    #   rfc3987-syntax
+    #   rtfde
+latex2mathml==3.81.1
+    # via docling-core
+lazy-loader==0.6
+    # via
+    #   arviz-base
+    #   librosa
+    #   scikit-image
+librosa==1.0.1
+    # via -r examples/requirements.txt
+librt==0.17.0
+    # via mypy
+lightgbm==4.7.0
+    # via -r examples/requirements.txt
+lightning==2.6.6
+    # via -r examples/requirements.txt
+lightning-utilities==0.15.3
+    # via
+    #   lightning
+    #   pytorch-lightning
+    #   torchmetrics
+line-profiler==5.1.0
+    # via -r examples/requirements.txt
+linkify-it-py==2.2.1
+    # via
+    #   panel
+    #   shiny
+litellm==1.113.4
+    # via -r examples/requirements.txt
+llvmlite==0.50.0
+    # via
+    #   darts
+    #   numba
+    #   pynndescent
+locket==1.0.0
+    # via partd
+locust==2.48.0
+    # via -r examples/requirements.txt
+logistro==2.0.1
+    # via
+    #   choreographer
+    #   kaleido
+loguru==0.8.0
+    # via -r examples/requirements.txt
+lxml==6.2.1
+    # via
+    #   -r examples/requirements.txt
+    #   doclang
+    #   docxcompose
+    #   docxtpl
+    #   drissionpage
+    #   exchangelib
+    #   pikepdf
+    #   premailer
+    #   pyshark
+    #   python-docx
+    #   python-pptx
+lz4==4.4.5
+    # via -r examples/requirements.txt
+magika==1.0.3
+    # via markitdown
+mail-parser==4.15.0
+    # via docling-slim
+mako==1.4.3
+    # via alembic
+mammoth==1.13.1
+    # via -r examples/requirements.txt
+marimo==0.26.1
+    # via -r examples/requirements.txt
+markdown==3.11.4
+    # via
+    #   -r examples/requirements.txt
+    #   marimo
+    #   mkdocs
+    #   mkdocs-material
+    #   panel
+    #   pymdown-extensions
+    #   tensorboard
+markdown-it-py==4.3.0
+    # via
+    #   jupytext
+    #   mdit-py-plugins
+    #   panel
+    #   rich
+    #   shiny
+markdown2==2.5.6
+    # via nicegui
+markdownify==1.2.4
+    # via markitdown
+markitdown==0.1.10
+    # via -r examples/requirements.txt
+marko==2.2.6
+    # via docling-slim
+markupsafe==3.0.4
+    # via
+    #   flask
+    #   gradio
+    #   jinja2
+    #   mako
+    #   mkdocs
+    #   nbconvert
+    #   werkzeug
+matplotlib==3.11.2
+    # via
+    #   -r examples/requirements.txt
+    #   acoustics
+    #   adjusttext
+    #   aerosandbox
+    #   aviary
+    #   catboost
+    #   control
+    #   darts
+    #   fipy
+    #   ipympl
+    #   mlflow
+    #   mlxtend
+    #   mplcursors
+    #   nfoursid
+    #   noisereduce
+    #   pingouin
+    #   plotnine
+    #   py-fatigue
+    #   pyfar
+    #   pynitefea
+    #   pyod
+    #   pyvista
+    #   reliability
+    #   scienceplots
+    #   scikit-posthocs
+    #   sdynpy
+    #   sdypy-ema
+    #   seaborn
+    #   sectionproperties
+    #   supervision
+    #   sweetviz
+    #   ultralytics
+    #   vtk
+    #   wordcloud
+    #   yellowbrick
+matplotlib-inline==0.2.2
+    # via
+    #   ipykernel
+    #   ipython
+maturin==1.16.0
+    # via -r examples/requirements.txt
+mcp==2.3.0
+    # via
+    #   -r examples/requirements.txt
+    #   fastmcp-slim
+    #   langchain-mcp-adapters
+    #   mcp-use
+    #   openai-agents
+mcp-types==2.3.0
+    # via
+    #   fastmcp-slim
+    #   mcp
+mcp-use==1.7.0
+    # via -r examples/requirements.txt
+mdit-py-plugins==0.7.0
+    # via
+    #   jupytext
+    #   panel
+    #   shiny
+mdurl==0.1.2
+    # via markdown-it-py
+memory-profiler==0.61.0
+    # via -r examples/requirements.txt
+mergedeep==1.3.4
+    # via
+    #   mkdocs
+    #   mkdocs-get-deps
+meshio==5.3.5
+    # via
+    #   -r examples/requirements.txt
+    #   pygmsh
+meteorjson==3.13.0
+    # via
+    #   langgraph-checkpoint-sqlite
+    #   langgraph-sdk
+    #   langsmith
+    #   nicegui
+minio==7.2.20
+    # via -r examples/requirements.txt
+mistune==3.4.0
+    # via
+    #   -r examples/requirements.txt
+    #   nbconvert
+mizani==0.14.6
+    # via plotnine
+mkdocs==1.6.1
+    # via
+    #   -r examples/requirements.txt
+    #   mkdocs-material
+mkdocs-get-deps==0.2.2
+    # via mkdocs
+mkdocs-material==9.8.2
+    # via -r examples/requirements.txt
+mkdocs-material-extensions==1.3.1
+    # via mkdocs-material
+ml-dtypes==0.7.0
+    # via onnx
+mlflow==3.18.1
+    # via -r examples/requirements.txt
+mlflow-skinny==3.18.1
+    # via mlflow
+mlflow-tracing==3.18.1
+    # via mlflow
+mlxtend==0.25.0
+    # via -r examples/requirements.txt
+mmh3==5.3.2
+    # via chromadb
+modelscope==1.40.3
+    # via -r examples/requirements.txt
+modelscope-hub==0.7.3
+    # via modelscope
+more-itertools==11.2.1
+    # via
+    #   -r examples/requirements.txt
+    #   cssutils
+    #   jaraco-classes
+    #   jaraco-functools
+    #   sectionproperties
+    #   trame-server
+mouseinfo==0.1.3
+    # via pyautogui
+mpi4py==4.1.2
+    # via -r examples/requirements.txt
+mpire==2.10.2
+    # via semchunk
+mplcursors==0.7.1
+    # via reliability
+mpmath==1.3.0
+    # via
+    #   -r examples/requirements.txt
+    #   sympy
+msgpack==1.2.4
+    # via
+    #   -r examples/requirements.txt
+    #   blosc2
+    #   librosa
+    #   locust
+    #   wslink
+msgspec==0.23.0
+    # via
+    #   marimo
+    #   zarr
+msoffcrypto-tool==6.1.2
+    # via
+    #   -r examples/requirements.txt
+    #   oletools
+multidict==7.2.1
+    # via
+    #   aiohttp
+    #   nicegui
+    #   yarl
+multimethod==1.12
+    # via cadquery
+multiprocess==0.70.19
+    # via
+    #   datasets
+    #   mpire
+multivolumefile==0.2.3
+    # via py7zr
+murmurhash==1.0.16
+    # via
+    #   preshed
+    #   spacy
+    #   thinc
+mutagen==1.48.1
+    # via -r examples/requirements.txt
+mypy==2.4.1
+    # via -r examples/requirements.txt
+mypy-extensions==1.2.0
+    # via
+    #   black
+    #   isort
+    #   librt
+    #   mypy
+    #   playa-pdf
+mysql-connector-python==26.10.0
+    # via -r examples/requirements.txt
+nab==0.0.34
+    # via pipdeptree
+nab-candidates==0.0.34
+    # via
+    #   nab
+    #   nab-project
+    #   nab-provider
+nab-index==0.0.34
+    # via
+    #   nab
+    #   nab-project
+    #   nab-provider
+    #   pipdeptree
+nab-markersets==0.0.34
+    # via
+    #   nab
+    #   nab-project
+    #   nab-provider
+nab-project==0.0.34
+    # via
+    #   nab
+    #   pipdeptree
+nab-provider==0.0.34
+    # via
+    #   nab
+    #   nab-project
+nab-resolver==0.0.34
+    # via
+    #   nab
+    #   nab-candidates
+    #   nab-project
+    #   nab-provider
+narwhals==2.31.0
+    # via
+    #   altair
+    #   bokeh
+    #   darts
+    #   formulaic
+    #   holoviews
+    #   lightgbm
+    #   marimo
+    #   panel
+    #   plotly
+    #   scikit-learn
+    #   shiny
+nbclient==0.11.0
+    # via
+    #   nbconvert
+    #   papermill
+    #   voila
+nbconvert==7.18.0
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter
+    #   jupyter-server
+    #   voila
+nbdime==4.0.4
+    # via -r examples/requirements.txt
+nbformat==5.11.1
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter-server
+    #   jupytext
+    #   nbclient
+    #   nbconvert
+    #   nbdime
+    #   open3d
+    #   papermill
+ndindex==1.10.1
+    # via blosc2
+nest-asyncio==1.6.0
+    # via
+    #   dash
+    #   jupyter-dash
+    #   ragas
+nest-asyncio2==1.7.4
+    # via ipykernel
+netcdf4==1.7.5.1.post1
+    # via
+    #   -r examples/requirements.txt
+    #   sdynpy
+    #   sofar
+networkx==3.7
+    # via
+    #   -r examples/requirements.txt
+    #   openmdao
+    #   pymupdf
+    #   ragas
+    #   scikit-image
+    #   torch
+neuralfoil==0.3.3
+    # via aerosandbox
+nfoursid==1.0.2
+    # via darts
+nh3==0.3.8
+    # via panel
+nicegui==4.2.0
+    # via -r examples/requirements.txt
+nidaqmx==1.7.0
+    # via -r examples/requirements.txt
+ninja==1.13.2
+    # via easyocr
+nitypes==1.1.0
+    # via nidaqmx
+nlopt==2.11.0
+    # via cadquery
+nltk==3.10.4
+    # via -r examples/requirements.txt
+nodeenv==1.12.0
+    # via pre-commit
+noisereduce==3.0.3
+    # via -r examples/requirements.txt
+notebook==7.7.0
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter
+notebook-shim==0.2.4
+    # via
+    #   jupyterlab
+    #   notebook
+nuitka==4.4.3
+    # via -r examples/requirements.txt
+numba==0.68.1
+    # via
+    #   -r examples/requirements.txt
+    #   acoular
+    #   cadquery
+    #   darts
+    #   librosa
+    #   pynndescent
+    #   pyod
+    #   pytensor
+    #   stumpy
+    #   umap-learn
+numcodecs==0.17.1
+    # via zarr
+numdifftools==0.11.2
+    # via -r examples/requirements.txt
+numexpr==2.14.2
+    # via
+    #   -r examples/requirements.txt
+    #   tables
+numpy==2.5.5
+    # via
+    #   -r examples/requirements.txt
+    #   accelerate
+    #   acoular
+    #   acoustics
+    #   adjusttext
+    #   aerosandbox
+    #   albucore
+    #   albumentations
+    #   ambiance
+    #   ansys-dpf-core
+    #   arviz-base
+    #   arviz-stats
+    #   autograd
+    #   better-optimize
+    #   blis
+    #   blosc2
+    #   bokeh
+    #   bottleneck
+    #   camelot-py
+    #   casadi
+    #   catboost
+    #   category-encoders
+    #   cftime
+    #   chromadb
+    #   clarabel
+    #   contourpy
+    #   control
+    #   coolprop
+    #   ctranslate2
+    #   cvxpy
+    #   cytriangle
+    #   darts
+    #   datasets
+    #   docling-ibm-models
+    #   docling-slim
+    #   dymos
+    #   easyocr
+    #   ezdxf
+    #   faiss-cpu
+    #   fasttext-wheel
+    #   fatpack
+    #   feature-engine
+    #   fipy
+    #   flaml
+    #   flife
+    #   fluids
+    #   formulaic
+    #   gensim
+    #   geopandas
+    #   gradio
+    #   h5py
+    #   hdbscan
+    #   highspy
+    #   holoviews
+    #   hvplot
+    #   imagehash
+    #   imageio
+    #   imbalanced-learn
+    #   ipympl
+    #   jsbsim
+    #   kornia
+    #   langchain-chroma
+    #   langchain-community
+    #   librosa
+    #   lightgbm
+    #   matplotlib
+    #   meshio
+    #   mizani
+    #   ml-dtypes
+    #   mlflow
+    #   mlxtend
+    #   netcdf4
+    #   neuralfoil
+    #   nfoursid
+    #   nidaqmx
+    #   nitypes
+    #   nlopt
+    #   noisereduce
+    #   numba
+    #   numcodecs
+    #   numdifftools
+    #   numexpr
+    #   numpy-stl
+    #   onnx
+    #   onnxruntime
+    #   open3d
+    #   opencv-contrib-python
+    #   opencv-python
+    #   opencv-python-headless
+    #   openmdao
+    #   optimum
+    #   optuna
+    #   osqp
+    #   pandas
+    #   pandas-stubs
+    #   patsy
+    #   pdf2docx
+    #   peft
+    #   periodictable
+    #   pingouin
+    #   plotnine
+    #   py-fatigue
+    #   pyamg
+    #   pydeck
+    #   pyfar
+    #   pygmsh
+    #   pylife
+    #   pyloudnorm
+    #   pymc
+    #   pymupdf
+    #   pynitefea
+    #   pynndescent
+    #   pyod
+    #   pyogrio
+    #   pyqtgraph
+    #   pyroomacoustics
+    #   pytensor
+    #   pyuff
+    #   pyvista
+    #   pyvista-validation
+    #   pyvistaqt
+    #   pywavelets
+    #   qdldl
+    #   ragas
+    #   rank-bm25
+    #   rapidocr
+    #   rapidocr-onnxruntime
+    #   reliability
+    #   safetensors
+    #   scikit-fem
+    #   scikit-image
+    #   scikit-learn
+    #   scikit-network
+    #   scikit-optimize
+    #   scikit-posthocs
+    #   scipy
+    #   scs
+    #   sdynpy
+    #   sdypy-ema
+    #   seaborn
+    #   sectionproperties
+    #   sentence-transformers
+    #   shap
+    #   shapely
+    #   skops
+    #   sofar
+    #   soundcard
+    #   soundfile
+    #   soxr
+    #   spacy
+    #   sparsediffpy
+    #   statsmodels
+    #   streamlit
+    #   stumpy
+    #   supervision
+    #   sweetviz
+    #   tables
+    #   tensorboard
+    #   thinc
+    #   tifffile
+    #   torchmetrics
+    #   torchvision
+    #   transformers
+    #   trimesh
+    #   tsfresh
+    #   ultralytics
+    #   ultralytics-thop
+    #   umap-learn
+    #   wordcloud
+    #   wxpython
+    #   xarray
+    #   xarray-einstats
+    #   xgboost
+    #   yellowbrick
+    #   zarr
+numpy-stl==4.1.4
+    # via -r examples/requirements.txt
+nvidia-ml-py==13.620.70
+    # via ultralytics
+oauthlib==4.0.1
+    # via
+    #   exchangelib
+    #   kubernetes
+    #   requests-oauthlib
+objprint==0.3.0
+    # via viztracer
+ocrmypdf==17.15.1
+    # via -r examples/requirements.txt
+odfpy==1.4.1
+    # via -r examples/requirements.txt
+olefile==0.47
+    # via
+    #   -r examples/requirements.txt
+    #   extract-msg
+    #   msoffcrypto-tool
+    #   oletools
+    #   python-oxmsg
+oletools==0.60.2
+    # via
+    #   pcodedmp
+    #   rtfde
+ollama==0.6.5
+    # via langchain-ollama
+omegaconf==2.4.0
+    # via rapidocr
+onnx==1.22.0
+    # via -r examples/requirements.txt
+onnxruntime==1.32.0
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   faster-whisper
+    #   magika
+    #   pymupdf
+    #   rapidocr-onnxruntime
+open3d==0.20.0
+    # via -r examples/requirements.txt
+openai==3.69.1
+    # via
+    #   -r examples/requirements.txt
+    #   instructor
+    #   langchain-openai
+    #   litellm
+    #   openai-agents
+    #   ragas
+openai-agents==0.27.0
+    # via -r examples/requirements.txt
+openapi-pydantic==0.6.0
+    # via fastmcp-slim
+opencv-contrib-python==5.1.0.95
+    # via -r examples/requirements.txt
+opencv-python==5.1.0.95
+    # via
+    #   rapidocr-onnxruntime
+    #   ultralytics
+opencv-python-headless==5.1.0.95
+    # via
+    #   albucore
+    #   albumentations
+    #   camelot-py
+    #   easyocr
+    #   pdf2docx
+    #   rapidocr
+openmdao==3.45.2
+    # via
+    #   -r examples/requirements.txt
+    #   aviary
+    #   dymos
+openpyxl==3.1.5
+    # via
+    #   -r examples/requirements.txt
+    #   camelot-py
+    #   docling-slim
+    #   drissionrecord
+    #   sdynpy
+openseespy==3.8.0.0
+    # via -r examples/requirements.txt
+openseespywin==3.8.0.0
+    # via openseespy
+opentelemetry-api==1.46.1
+    # via
+    #   anthropic
+    #   autogen-core
+    #   chromadb
+    #   fastapi
+    #   fastmcp-slim
+    #   mcp
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   opentelemetry-exporter-otlp-proto-grpc
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+    #   shiny
+opentelemetry-exporter-otlp-common==0.67b1
+    # via opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-exporter-otlp-proto-common==1.46.1
+    # via opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-exporter-otlp-proto-grpc==1.46.1
+    # via chromadb
+opentelemetry-proto==1.46.1
+    # via
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   opentelemetry-exporter-otlp-proto-common
+    #   opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-sdk==1.46.1
+    # via
+    #   chromadb
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   opentelemetry-exporter-otlp-common
+    #   opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-semantic-conventions==0.67b1
+    # via opentelemetry-sdk
+optimum==2.3.1
+    # via -r examples/requirements.txt
+optuna==5.1.0
+    # via -r examples/requirements.txt
+oracledb==26.2.0
+    # via -r examples/requirements.txt
+ordered-set==4.1.0
+    # via
+    #   -r examples/requirements.txt
+    #   pylatex
+orderly-set==5.5.0
+    # via deepdiff
+orjson==3.13.0
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   gradio
+    #   shiny
+ormsgpack==1.13.1
+    # via langgraph-checkpoint
+osqp==1.1.3
+    # via cvxpy
+outcome==1.3.0.post0
+    # via
+    #   trio
+    #   trio-websocket
+overrides==7.7.0
+    # via chromadb
+packaging==26.4
+    # via
+    #   a2a-sdk
+    #   accelerate
+    #   altair
+    #   ansys-dpf-core
+    #   black
+    #   bokeh
+    #   build
+    #   customtkinter
+    #   dask
+    #   datasets
+    #   deprecation
+    #   faiss-cpu
+    #   fastmcp-slim
+    #   geopandas
+    #   gradio
+    #   gradio-client
+    #   htmltools
+    #   huggingface-hub
+    #   hvplot
+    #   ipykernel
+    #   jupyter-events
+    #   jupyter-server
+    #   jupyterlab
+    #   jupyterlab-server
+    #   jupytext
+    #   kaleido
+    #   kernels
+    #   langchain-core
+    #   langsmith
+    #   lazy-loader
+    #   lightning
+    #   lightning-utilities
+    #   litellm
+    #   marimo
+    #   matplotlib
+    #   mkdocs
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   modelscope
+    #   nab
+    #   nab-candidates
+    #   nab-index
+    #   nab-markersets
+    #   nab-project
+    #   nab-provider
+    #   nbconvert
+    #   netcdf4
+    #   ocrmypdf
+    #   onnxruntime
+    #   openmdao
+    #   optimum
+    #   optuna
+    #   panel
+    #   panel-material-ui
+    #   patsy
+    #   peft
+    #   pikepdf
+    #   plotly
+    #   pooch
+    #   pyinstaller-hooks-contrib
+    #   pyogrio
+    #   pypiserver
+    #   pyshark
+    #   pytesseract
+    #   pytest
+    #   python-can
+    #   pytorch-lightning
+    #   qtpy
+    #   scikit-image
+    #   scikit-optimize
+    #   shap
+    #   shiny
+    #   skops
+    #   sofar
+    #   spacy
+    #   sphinx
+    #   statsmodels
+    #   streamlit
+    #   tables
+    #   tensorboard
+    #   thinc
+    #   torchmetrics
+    #   transformers
+    #   virtualenv
+    #   weasel
+    #   wheel
+    #   xarray
+    #   zarr
+paginate==0.5.7
+    # via mkdocs-material
+paho-mqtt==2.2.0
+    # via -r examples/requirements.txt
+pandas==3.1.2
+    # via
+    #   -r examples/requirements.txt
+    #   acoustics
+    #   aerosandbox
+    #   aviary
+    #   better-optimize
+    #   camelot-py
+    #   catboost
+    #   category-encoders
+    #   darts
+    #   datasets
+    #   docling-core
+    #   feature-engine
+    #   formulaic
+    #   geopandas
+    #   gradio
+    #   holoviews
+    #   hvplot
+    #   mizani
+    #   mlflow
+    #   mlxtend
+    #   nfoursid
+    #   pandas-flavor
+    #   pingouin
+    #   plotnine
+    #   py-fatigue
+    #   pylife
+    #   pymc
+    #   reliability
+    #   scikit-posthocs
+    #   sdynpy
+    #   seaborn
+    #   shap
+    #   statsmodels
+    #   streamlit
+    #   sweetviz
+    #   tsfresh
+    #   xarray
+pandas-flavor==0.8.1
+    # via pingouin
+pandas-stubs==3.1.2.261202
+    # via -r examples/requirements.txt
+pandocfilters==1.5.1
+    # via nbconvert
+panel==1.11.2
+    # via
+    #   -r examples/requirements.txt
+    #   aviary
+    #   holoviews
+    #   hvplot
+    #   panel-material-ui
+panel-material-ui==0.17.0
+    # via panel
+papermill==2.7.0
+    # via -r examples/requirements.txt
+param==2.5.0
+    # via
+    #   holoviews
+    #   hvplot
+    #   panel
+    #   pyviz-comms
+parameterized==0.9.0
+    # via aviary
+paramiko==5.1.0
+    # via
+    #   -r examples/requirements.txt
+    #   fabric
+parso==0.8.8
+    # via jedi
+partd==1.4.2
+    # via dask
+pathable==0.6.0
+    # via jsonschema-path
+pathspec==1.1.1
+    # via
+    #   black
+    #   mkdocs
+    #   mypy
+patsy==1.0.3
+    # via
+    #   -r examples/requirements.txt
+    #   statsmodels
+    #   tsfresh
+pcodedmp==1.2.6
+    # via oletools
+pdf2docx==0.5.13
+    # via -r examples/requirements.txt
+pdf2image==1.17.1
+    # via -r examples/requirements.txt
+pdfkit==1.0.0
+    # via -r examples/requirements.txt
+pdfminer-six==20260107
+    # via
+    #   ocrmypdf
+    #   pdfplumber
+pdfplumber==0.11.11
+    # via -r examples/requirements.txt
+pefile==2024.8.26
+    # via pyinstaller
+peft==0.22.0
+    # via -r examples/requirements.txt
+pendulum==3.3.0
+    # via -r examples/requirements.txt
+periodictable==2.1.0
+    # via -r examples/requirements.txt
+pika==1.5.1
+    # via -r examples/requirements.txt
+pikepdf==10.18.4
+    # via
+    #   -r examples/requirements.txt
+    #   img2pdf
+    #   ocrmypdf
+pillow==13.0.0
+    # via
+    #   -r examples/requirements.txt
+    #   autogen-core
+    #   bokeh
+    #   camelot-py
+    #   docling-core
+    #   docling-ibm-models
+    #   docling-parse
+    #   docling-slim
+    #   easyocr
+    #   fpdf2
+    #   gradio
+    #   imagehash
+    #   imageio
+    #   img2pdf
+    #   ipympl
+    #   matplotlib
+    #   ocrmypdf
+    #   pdf2image
+    #   pdfplumber
+    #   pikepdf
+    #   pystray
+    #   pytesseract
+    #   python-pptx
+    #   pyvista
+    #   ragas
+    #   rapidocr
+    #   rapidocr-onnxruntime
+    #   reportlab
+    #   scikit-image
+    #   sdynpy
+    #   streamlit
+    #   supervision
+    #   tensorboard
+    #   torchvision
+    #   ttkbootstrap
+    #   ultralytics
+    #   weasyprint
+    #   wordcloud
+pingouin==0.7.0
+    # via -r examples/requirements.txt
+pint==0.26.2
+    # via -r examples/requirements.txt
+pip==26.3.1
+    # via
+    #   pip-tools
+    #   pypiserver
+    #   sqlite-utils
+pip-tools==7.7.0
+    # via -r examples/requirements.txt
+pipdeptree==4.2.23
+    # via -r examples/requirements.txt
+platformdirs==4.15.1
+    # via
+    #   ansys-tools-common
+    #   black
+    #   choreographer
+    #   fastmcp-slim
+    #   jupyter-core
+    #   mkdocs-get-deps
+    #   pint
+    #   pooch
+    #   shiny
+    #   virtualenv
+playa-pdf==1.1.0
+    # via camelot-py
+playwright==1.66.0
+    # via -r examples/requirements.txt
+plotly==7.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   catboost
+    #   dash
+plotnine==0.15.9
+    # via -r examples/requirements.txt
+pluggy==1.7.0
+    # via
+    #   docling-slim
+    #   ocrmypdf
+    #   pytest
+    #   pytest-cov
+    #   pytest-xdist
+    #   sqlite-utils
+plumbum==2.0.2
+    # via rpyc
+plyer==2.1.0
+    # via -r examples/requirements.txt
+polars==2.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   ultralytics
+polars-runtime-32==2.2.0
+    # via polars
+polyfactory==3.5.0
+    # via docling-slim
+pooch==1.9.0
+    # via
+    #   librosa
+    #   pyvista
+posthog==8.17.3
+    # via mcp-use
+pre-commit==4.7.0
+    # via -r examples/requirements.txt
+premailer==3.10.0
+    # via yagmail
+preshed==3.0.16
+    # via
+    #   spacy
+    #   thinc
+prettytable==3.19.0
+    # via
+    #   pyecharts
+    #   pynitefea
+    #   skops
+prometheus-client==0.26.0
+    # via jupyter-server
+prompt-toolkit==3.0.53
+    # via
+    #   -r examples/requirements.txt
+    #   click-repl
+    #   ipython
+    #   jupyter-console
+    #   questionary
+    #   shiny
+propcache==0.5.4
+    # via
+    #   aiohttp
+    #   yarl
+proto-plus==1.28.2
+    # via google-api-core
+protobuf==5.29.6
+    # via
+    #   -r examples/requirements.txt
+    #   a2a-sdk
+    #   ansys-dpf-core
+    #   autogen-core
+    #   databricks-sdk
+    #   google-api-core
+    #   googleapis-common-protos
+    #   grpcio-tools
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   onnx
+    #   onnxruntime
+    #   opentelemetry-proto
+    #   proto-plus
+    #   streamlit
+    #   tensorboard
+psutil==7.2.2
+    # via
+    #   -r examples/requirements.txt
+    #   accelerate
+    #   ansys-dpf-core
+    #   drissionpage
+    #   ipython
+    #   locust
+    #   marimo
+    #   memory-profiler
+    #   peft
+    #   py7zr
+    #   pymupdf
+    #   ultralytics
+psycopg2-binary==2.9.13
+    # via -r examples/requirements.txt
+pure-eval==0.2.4
+    # via stack-data
+py-cpuinfo==9.0.0
+    # via
+    #   -r examples/requirements.txt
+    #   tables
+py-cpuinfo2==10.1.1
+    # via pytest-benchmark
+py-fatigue==3.1.0
+    # via -r examples/requirements.txt
+py-key-value-aio==0.5.0
+    # via fastmcp-slim
+py-spy==0.4.4
+    # via -r examples/requirements.txt
+py7zr==1.1.4
+    # via -r examples/requirements.txt
+pyamg==5.4.1
+    # via -r examples/requirements.txt
+pyaml==26.7.0
+    # via scikit-optimize
+pyarrow==26.0.1
+    # via
+    #   -r examples/requirements.txt
+    #   datasets
+    #   mlflow
+    #   streamlit
+pyasn1==0.6.5
+    # via
+    #   pyasn1-modules
+    #   pysnmp
+pyasn1-modules==0.4.2
+    # via google-auth
+pyasynchat==1.0.5
+    # via pyftpdlib
+pyasyncore==1.0.5
+    # via
+    #   pyasynchat
+    #   pyftpdlib
+pyaudio==0.2.14
+    # via -r examples/requirements.txt
+pyautocad==0.2.0
+    # via -r examples/requirements.txt
+pyautogen==0.10.0
+    # via -r examples/requirements.txt
+pyautogui==0.9.54
+    # via -r examples/requirements.txt
+pybase64==1.5.3
+    # via chromadb
+pybcj==1.0.8
+    # via py7zr
+pybind11==3.1.0
+    # via fasttext-wheel
+pycatia==0.11.1
+    # via -r examples/requirements.txt
+pyclipper==1.4.0
+    # via
+    #   easyocr
+    #   rapidocr
+    #   rapidocr-onnxruntime
+pycparser==3.12
+    # via cffi
+pycryptodome==4.8.0
+    # via minio
+pycryptodomex==3.24.2
+    # via py7zr
+pydantic==2.14.4
+    # via
+    #   -r examples/requirements.txt
+    #   a2a-sdk
+    #   albumentations
+    #   anthropic
+    #   autogen-core
+    #   blosc2
+    #   chromadb
+    #   dash
+    #   docling-core
+    #   docling-parse
+    #   docling-slim
+    #   fastapi
+    #   fastmcp-slim
+    #   gradio
+    #   instructor
+    #   jsonschema-pydantic
+    #   kubernetes
+    #   langchain
+    #   langchain-anthropic
+    #   langchain-classic
+    #   langchain-core
+    #   langgraph
+    #   langsmith
+    #   litellm
+    #   mcp
+    #   mcp-types
+    #   mcp-use
+    #   mlflow-skinny
+    #   mlflow-tracing
+    #   ocrmypdf
+    #   ollama
+    #   openai
+    #   openai-agents
+    #   openapi-pydantic
+    #   pydantic-settings
+    #   ragas
+    #   shinychat
+    #   spacy
+    #   sqlmodel
+    #   thinc
+    #   weasel
+pydantic-core==2.50.5
+    # via
+    #   instructor
+    #   nicegui
+    #   pydantic
+pydantic-settings==2.16.4
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   docling-core
+    #   docling-slim
+    #   fastmcp-slim
+    #   langchain-community
+    #   litellm
+pydeck==0.9.4
+    # via streamlit
+pydeprecate==0.16.0
+    # via supervision
+pydub==0.25.1
+    # via
+    #   -r examples/requirements.txt
+    #   gradio
+pydyf==0.13.0
+    # via weasyprint
+pyecharts==2.1.0
+    # via
+    #   -r examples/requirements.txt
+    #   py-fatigue
+pyema==0.31.0
+    # via -r examples/requirements.txt
+pyfar==0.8.1
+    # via -r examples/requirements.txt
+pyftpdlib==2.2.0
+    # via -r examples/requirements.txt
+pygame==2.6.1
+    # via -r examples/requirements.txt
+pygetwindow==0.0.9
+    # via
+    #   -r examples/requirements.txt
+    #   pyautogui
+pygments==2.21.0
+    # via
+    #   exchangelib
+    #   icecream
+    #   ipython
+    #   ipython-pygments-lexers
+    #   jupyter-console
+    #   marimo
+    #   mkdocs-material
+    #   mpire
+    #   nbconvert
+    #   nbdime
+    #   nicegui
+    #   pytest
+    #   rich
+    #   rich-rst
+    #   sphinx
+pygmsh==7.1.17
+    # via -r examples/requirements.txt
+pyinstaller==5.13.2
+    # via -r examples/requirements.txt
+pyinstaller-hooks-contrib==2026.11
+    # via pyinstaller
+pyinstrument==5.1.4
+    # via -r examples/requirements.txt
+pyjwt==2.15.1
+    # via
+    #   -r examples/requirements.txt
+    #   mcp
+    #   openai-agents
+pylatex==1.4.2
+    # via -r examples/requirements.txt
+pylatexenc==2.11
+    # via docling-slim
+pylife==2.3.1
+    # via -r examples/requirements.txt
+pyloudnorm==0.2.0
+    # via -r examples/requirements.txt
+pymc==6.5.0
+    # via -r examples/requirements.txt
+pymdown-extensions==11.0.2
+    # via
+    #   marimo
+    #   mkdocs-material
+pymodbus==3.16.3
+    # via -r examples/requirements.txt
+pymongo==4.20.3
+    # via -r examples/requirements.txt
+pymsgbox==2.0.1
+    # via pyautogui
+pymupdf==2.2
+    # via
+    #   -r examples/requirements.txt
+    #   pdf2docx
+    #   pymupdf-layout
+    #   pymupdf4llm
+pymupdf-layout==2.2
+    # via
+    #   pymupdf
+    #   pymupdf4llm
+pymupdf4llm==2.2
+    # via
+    #   -r examples/requirements.txt
+    #   pymupdf
+    #   pymupdf-layout
+pymysql==1.2.4
+    # via -r examples/requirements.txt
+pynacl==1.6.2
+    # via paramiko
+pynitefea==3.3.0
+    # via -r examples/requirements.txt
+pynndescent==0.8.0
+    # via umap-learn
+pynput==1.8.2
+    # via -r examples/requirements.txt
+pyod==3.6.9
+    # via darts
+pyodbc==5.5.0
+    # via -r examples/requirements.txt
+pyogrio==0.13.0
+    # via geopandas
+pyoptinterface==0.6.1
+    # via -r examples/requirements.txt
+pyparsing==3.3.3
+    # via
+    #   cadquery
+    #   ezdxf
+    #   matplotlib
+    #   oletools
+    #   periodictable
+pypdf==7.4.0
+    # via -r examples/requirements.txt
+pypdfium2==5.15.2
+    # via
+    #   camelot-py
+    #   docling-slim
+    #   ocrmypdf
+    #   pdfplumber
+pyperclip==1.11.0
+    # via
+    #   -r examples/requirements.txt
+    #   fastmcp-slim
+    #   mouseinfo
+pyphen==0.19.0
+    # via weasyprint
+pypika==0.51.1
+    # via chromadb
+pypinyin==0.55.0
+    # via -r examples/requirements.txt
+pypiserver==2.4.3
+    # via -r examples/requirements.txt
+pypiwin32==223
+    # via screen-brightness-control
+pyppmd==1.3.3
+    # via py7zr
+pyproj==3.8.0
+    # via geopandas
+pyproject-hooks==1.3.3
+    # via
+    #   build
+    #   nab-project
+    #   pip-tools
+pyqt5==5.15.11
+    # via
+    #   -r examples/requirements.txt
+    #   sdynpy
+pyqt5-qt5==5.15.2
+    # via pyqt5
+pyqt5-sip==12.20.1
+    # via pyqt5
+pyqtgraph==0.14.0
+    # via
+    #   -r examples/requirements.txt
+    #   sdynpy
+pyrect==0.2.0
+    # via pygetwindow
+pyroomacoustics==0.11.0
+    # via -r examples/requirements.txt
+pyscreeze==1.0.1
+    # via
+    #   -r examples/requirements.txt
+    #   pyautogui
+pyserial==3.5
+    # via -r examples/requirements.txt
+pyshark==0.6
+    # via -r examples/requirements.txt
+pysnmp==7.1.36
+    # via -r examples/requirements.txt
+pysocks==1.7.1
+    # via urllib3
+pyspnego==0.13.0
+    # via
+    #   requests-ntlm
+    #   smbprotocol
+pystray==0.19.5
+    # via -r examples/requirements.txt
+pytensor==3.4.1
+    # via pymc
+pytesseract==0.3.13
+    # via -r examples/requirements.txt
+pytest==9.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   locust
+    #   pytest-asyncio
+    #   pytest-benchmark
+    #   pytest-cov
+    #   pytest-html
+    #   pytest-metadata
+    #   pytest-mock
+    #   pytest-xdist
+pytest-asyncio==1.5.0
+    # via -r examples/requirements.txt
+pytest-benchmark==5.3.1
+    # via -r examples/requirements.txt
+pytest-cov==7.1.0
+    # via -r examples/requirements.txt
+pytest-html==4.2.0
+    # via -r examples/requirements.txt
+pytest-metadata==3.1.1
+    # via pytest-html
+pytest-mock==3.17.0
+    # via -r examples/requirements.txt
+pytest-xdist==3.9.0
+    # via -r examples/requirements.txt
+python-bidi==0.6.12
+    # via easyocr
+python-calamine==0.10.0
+    # via -r examples/requirements.txt
+python-can==4.6.1
+    # via
+    #   -r examples/requirements.txt
+    #   cantools
+python-dateutil==4.0.0
+    # via
+    #   -r examples/requirements.txt
+    #   arrow
+    #   asyncua
+    #   botocore
+    #   celery
+    #   croniter
+    #   dateparser
+    #   elasticsearch
+    #   freezegun
+    #   ghp-import
+    #   holidays
+    #   holoviews
+    #   jupyter-client
+    #   kubernetes
+    #   matplotlib
+    #   pandas
+    #   pendulum
+    #   sqlite-utils
+python-decouple==3.8
+    # via nidaqmx
+python-discovery==1.9.14
+    # via virtualenv
+python-docx==1.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+    #   docxcompose
+    #   docxtpl
+    #   pdf2docx
+python-dotenv==1.2.4
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+    #   fastmcp-slim
+    #   litellm
+    #   mcp-use
+    #   mlflow-skinny
+    #   nicegui
+    #   pydantic-settings
+    #   uvicorn
+python-engineio==4.15.3
+    # via
+    #   locust
+    #   python-socketio
+python-json-logger==4.2.0
+    # via jupyter-events
+python-multipart==0.0.34
+    # via
+    #   fastmcp-slim
+    #   gradio
+    #   marimo
+    #   mcp
+    #   mlflow-skinny
+    #   nicegui
+    #   openai-agents
+    #   shiny
+    #   streamlit
+python-oxmsg==0.0.2
+    # via docling-slim
+python-pptx==1.0.2
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+    #   sdynpy
+python-socketio==5.20.0
+    # via
+    #   -r examples/requirements.txt
+    #   locust
+    #   nicegui
+python-utils==5.0.0
+    # via numpy-stl
+pytokens==0.4.1
+    # via black
+pytorch-lightning==2.6.6
+    # via lightning
+pytweening==1.2.0
+    # via pyautogui
+pytz==2026.6
+    # via
+    #   asyncua
+    #   dateparser
+    #   gradio
+pyuff==2.5.8
+    # via sdypy-ema
+pyvisa==1.16.2
+    # via
+    #   -r examples/requirements.txt
+    #   pyvisa-py
+pyvisa-py==0.8.1
+    # via -r examples/requirements.txt
+pyvista==0.49.3
+    # via
+    #   -r examples/requirements.txt
+    #   pyvistaqt
+    #   sdynpy
+pyvista-validation==0.2.2
+    # via pyvista
+pyvistaqt==0.14.1
+    # via sdynpy
+pyviz-comms==3.0.6
+    # via
+    #   holoviews
+    #   panel
+pywavelets==1.10.0
+    # via
+    #   -r examples/requirements.txt
+    #   imagehash
+    #   tsfresh
+pywebio==1.8.4
+    # via -r examples/requirements.txt
+pywin32==312
+    # via
+    #   -r examples/requirements.txt
+    #   docker
+    #   docling-parse
+    #   locust
+    #   mcp
+    #   mpire
+    #   pycatia
+    #   pypiwin32
+    #   pywinauto
+    #   screen-brightness-control
+    #   wmi
+    #   xlwings
+pywin32-ctypes==0.2.3
+    # via
+    #   keyring
+    #   pyinstaller
+pywinauto==0.6.9
+    # via -r examples/requirements.txt
+pywinpty==3.1.2
+    # via
+    #   jupyter-server
+    #   jupyter-server-terminals
+    #   terminado
+pyxlsb==1.0.10
+    # via -r examples/requirements.txt
+pyyaml==6.0.5
+    # via
+    #   -r examples/requirements.txt
+    #   accelerate
+    #   albumentations
+    #   bandit
+    #   bokeh
+    #   chromadb
+    #   ctranslate2
+    #   dask
+    #   datasets
+    #   docling-core
+    #   donfig
+    #   easyocr
+    #   fastmcp-slim
+    #   gradio
+    #   huggingface-hub
+    #   jsonschema-path
+    #   jupyter-events
+    #   jupytext
+    #   kernels
+    #   kubernetes
+    #   langchain-classic
+    #   langchain-community
+    #   langchain-core
+    #   lightning
+    #   litellm
+    #   marimo
+    #   mkdocs
+    #   mkdocs-get-deps
+    #   mlflow-skinny
+    #   omegaconf
+    #   optuna
+    #   papermill
+    #   peft
+    #   pre-commit
+    #   pyaml
+    #   pymdown-extensions
+    #   pymupdf
+    #   pytorch-lightning
+    #   pyyaml-env-tag
+    #   rapidocr
+    #   rapidocr-onnxruntime
+    #   responses
+    #   supervision
+    #   timm
+    #   trame
+    #   transformers
+    #   uvicorn
+pyyaml-env-tag==1.1
+    # via mkdocs
+pyzbar==0.1.9
+    # via -r examples/requirements.txt
+pyzmq==27.3.0
+    # via
+    #   -r examples/requirements.txt
+    #   ipykernel
+    #   jupyter-client
+    #   jupyter-console
+    #   jupyter-server
+    #   locust
+    #   marimo
+qdldl==0.1.9.post1
+    # via cvxpy
+qrcode==8.2
+    # via -r examples/requirements.txt
+qtpy==2.4.3
+    # via
+    #   pyvistaqt
+    #   sdynpy
+questionary==2.1.1
+    # via shiny
+ragas==0.4.4
+    # via -r examples/requirements.txt
+rainflow==3.3.0
+    # via
+    #   -r examples/requirements.txt
+    #   flife
+rank-bm25==0.2.2
+    # via -r examples/requirements.txt
+rapidocr==3.10.1
+    # via docling-slim
+rapidocr-onnxruntime==1.4.4
+    # via -r examples/requirements.txt
+red-black-tree-mod==1.22
+    # via extract-msg
+redis==8.2.1
+    # via -r examples/requirements.txt
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-path
+    #   jsonschema-specifications
+    #   jupyter-events
+    #   pikepdf
+regex==2026.12.10
+    # via
+    #   -r examples/requirements.txt
+    #   dateparser
+    #   instructor
+    #   nltk
+    #   tiktoken
+    #   transformers
+reliability==0.9.0
+    # via -r examples/requirements.txt
+reportlab==5.1.3
+    # via -r examples/requirements.txt
+requests==2.34.2
+    # via
+    #   -r examples/requirements.txt
+    #   ansys-tools-common
+    #   azure-core
+    #   darts
+    #   dash
+    #   databricks-sdk
+    #   docker
+    #   docling-core
+    #   docling-slim
+    #   drissionget
+    #   drissionpage
+    #   exchangelib
+    #   google-api-core
+    #   instructor
+    #   jupyter-dash
+    #   jupyterlab-server
+    #   kubernetes
+    #   langchain-classic
+    #   langchain-community
+    #   langsmith
+    #   locust
+    #   markitdown
+    #   mkdocs-material
+    #   mlflow-skinny
+    #   modelscope
+    #   modelscope-hub
+    #   nbdime
+    #   nidaqmx
+    #   openai-agents
+    #   openmdao
+    #   panel
+    #   papermill
+    #   pooch
+    #   posthog
+    #   premailer
+    #   python-socketio
+    #   ragas
+    #   rapidocr
+    #   requests-file
+    #   requests-ntlm
+    #   requests-oauthlib
+    #   requests-toolbelt
+    #   responses
+    #   scarf-sdk
+    #   smart-open
+    #   sofar
+    #   spacy
+    #   sphinx
+    #   streamlit
+    #   supervision
+    #   tiktoken
+    #   tldextract
+    #   tsfresh
+    #   ultralytics
+    #   vosk
+requests-file==3.0.1
+    # via tldextract
+requests-ntlm==1.3.0
+    # via
+    #   -r examples/requirements.txt
+    #   exchangelib
+requests-oauthlib==2.0.0
+    # via
+    #   exchangelib
+    #   kubernetes
+requests-toolbelt==1.0.0
+    # via langsmith
+responses==0.26.3
+    # via -r examples/requirements.txt
+retrying==1.4.2
+    # via
+    #   dash
+    #   jupyter-dash
+rfc3339-validator==0.1.4
+    # via
+    #   jsonschema
+    #   jupyter-events
+rfc3986-validator==0.1.1
+    # via
+    #   jsonschema
+    #   jupyter-events
+rfc3987-syntax==1.1.0
+    # via jsonschema
+rich==15.0.0
+    # via
+    #   -r examples/requirements.txt
+    #   bandit
+    #   better-optimize
+    #   blosc2
+    #   chromadb
+    #   cyclopts
+    #   docling-slim
+    #   fastmcp-slim
+    #   instructor
+    #   mcp-use
+    #   meshio
+    #   ocrmypdf
+    #   pymc
+    #   ragas
+    #   rich-rst
+    #   sectionproperties
+    #   typer
+rich-rst==2.2.0
+    # via cyclopts
+robotframework==7.5.1
+    # via -r examples/requirements.txt
+roman-numerals==4.1.0
+    # via sphinx
+rpds-py==2026.9.1
+    # via
+    #   jsonschema
+    #   referencing
+rpyc==6.0.2
+    # via -r examples/requirements.txt
+rtfde==0.1.2.2
+    # via extract-msg
+rtree==1.4.1
+    # via docling-slim
+ruamel-yaml==0.19.1
+    # via -r examples/requirements.txt
+ruff==0.17.7
+    # via -r examples/requirements.txt
+runtype==0.5.3
+    # via cadquery
+s3transfer==0.19.4
+    # via boto3
+safehttpx==0.1.8
+    # via gradio
+safetensors==0.8.0
+    # via
+    #   -r examples/requirements.txt
+    #   accelerate
+    #   docling-ibm-models
+    #   peft
+    #   timm
+    #   transformers
+scapy==2.8.0
+    # via -r examples/requirements.txt
+scarf-sdk==0.2.1
+    # via mcp-use
+schedule==1.2.2
+    # via -r examples/requirements.txt
+scienceplots==2.2.2
+    # via -r examples/requirements.txt
+scikit-fem==12.0.2
+    # via -r examples/requirements.txt
+scikit-fuzzy==0.5.0
+    # via -r examples/requirements.txt
+scikit-image==0.26.0
+    # via
+    #   -r examples/requirements.txt
+    #   easyocr
+scikit-learn==1.10.0
+    # via
+    #   -r examples/requirements.txt
+    #   acoular
+    #   category-encoders
+    #   darts
+    #   feature-engine
+    #   hdbscan
+    #   imbalanced-learn
+    #   librosa
+    #   mlflow
+    #   mlxtend
+    #   pingouin
+    #   pynndescent
+    #   pyod
+    #   scikit-optimize
+    #   sentence-transformers
+    #   shap
+    #   sklearn-compat
+    #   skops
+    #   tsfresh
+    #   umap-learn
+    #   yellowbrick
+scikit-network==0.33.5
+    # via ragas
+scikit-optimize==0.10.2
+    # via -r examples/requirements.txt
+scikit-posthocs==0.19.0
+    # via -r examples/requirements.txt
+scipy==1.18.1
+    # via
+    #   -r examples/requirements.txt
+    #   acoular
+    #   acoustics
+    #   adjusttext
+    #   aerosandbox
+    #   albumentations
+    #   ambiance
+    #   arviz-stats
+    #   autograd-gamma
+    #   better-optimize
+    #   cadquery
+    #   catboost
+    #   category-encoders
+    #   clarabel
+    #   control
+    #   cvxpy
+    #   darts
+    #   docling-slim
+    #   dymos
+    #   easyocr
+    #   feature-engine
+    #   fipy
+    #   flife
+    #   fluids
+    #   formulaic
+    #   gensim
+    #   hdbscan
+    #   imagehash
+    #   imbalanced-learn
+    #   librosa
+    #   lightgbm
+    #   mizani
+    #   mlflow
+    #   mlxtend
+    #   noisereduce
+    #   numdifftools
+    #   openmdao
+    #   osqp
+    #   pingouin
+    #   plotnine
+    #   pyamg
+    #   pyfar
+    #   pylife
+    #   pyloudnorm
+    #   pymc
+    #   pynitefea
+    #   pynndescent
+    #   pyod
+    #   pyroomacoustics
+    #   pytensor
+    #   qdldl
+    #   reliability
+    #   scikit-fem
+    #   scikit-image
+    #   scikit-learn
+    #   scikit-network
+    #   scikit-optimize
+    #   scikit-posthocs
+    #   scs
+    #   sdynpy
+    #   sdypy-ema
+    #   sectionproperties
+    #   sentence-transformers
+    #   shap
+    #   skops
+    #   sparsediffpy
+    #   statsmodels
+    #   stumpy
+    #   supervision
+    #   sweetviz
+    #   tsfresh
+    #   umap-learn
+    #   xarray-einstats
+    #   xgboost
+    #   yellowbrick
+scooby==0.12.1
+    # via
+    #   ansys-tools-common
+    #   pyvista
+    #   pyvistaqt
+screen-brightness-control==0.27.2
+    # via -r examples/requirements.txt
+scs==3.3.2
+    # via cvxpy
+sdynpy==0.24.2
+    # via -r examples/requirements.txt
+sdypy-ema==0.31.0
+    # via pyema
+seaborn==0.13.2
+    # via
+    #   -r examples/requirements.txt
+    #   aerosandbox
+    #   pingouin
+    #   scikit-posthocs
+sectionproperties==3.10.2
+    # via -r examples/requirements.txt
+selenium==4.55.0
+    # via -r examples/requirements.txt
+semantic-version==2.10.0
+    # via gradio
+semchunk==3.2.5
+    # via docling-core
+send2trash==2.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   jupyter-server
+sentence-transformers==6.3.0
+    # via -r examples/requirements.txt
+setuptools==84.2.1
+    # via
+    #   -r examples/requirements.txt
+    #   dash
+    #   fasttext-wheel
+    #   grpcio-tools
+    #   modelscope
+    #   osqp
+    #   pip-tools
+    #   pyinstaller
+    #   pytensor
+    #   shiny
+    #   spacy
+    #   tensorboard
+    #   thinc
+    #   torch
+shap==0.54.1
+    # via
+    #   -r examples/requirements.txt
+    #   darts
+shapely==2.2.0
+    # via
+    #   easyocr
+    #   geopandas
+    #   rapidocr
+    #   rapidocr-onnxruntime
+    #   sectionproperties
+shellingham==1.5.4
+    # via typer
+shiny==1.10.1
+    # via
+    #   -r examples/requirements.txt
+    #   shinychat
+shinychat==0.8.0
+    # via shiny
+simple-websocket==1.1.0
+    # via python-engineio
+simplejson==4.3.0
+    # via
+    #   choreographer
+    #   pyecharts
+simsimd==6.5.16
+    # via albucore
+six==1.17.0
+    # via
+    #   acoustics
+    #   catboost
+    #   html5lib
+    #   pynput
+    #   pystray
+    #   pywinauto
+    #   rapidocr
+    #   rapidocr-onnxruntime
+    #   rfc3339-validator
+sklearn-compat==0.1.7
+    # via imbalanced-learn
+skops==0.16.0
+    # via mlflow
+slicer==0.0.8
+    # via shap
+smart-open==10.0.4
+    # via
+    #   gensim
+    #   weasel
+smbprotocol==1.17.0
+    # via -r examples/requirements.txt
+smmap==5.0.3
+    # via gitdb
+snakeviz==2.2.2
+    # via -r examples/requirements.txt
+sniffio==1.3.1
+    # via
+    #   aiologic
+    #   anthropic
+    #   elastic-transport
+    #   elasticsearch
+    #   langsmith
+    #   openai
+    #   trio
+snowballstemmer==3.2.1
+    # via sphinx
+sofar==1.2.3
+    # via pyfar
+sortedcontainers==2.4.0
+    # via
+    #   -r examples/requirements.txt
+    #   aerosandbox
+    #   asyncua
+    #   hypothesis
+    #   trio
+soundcard==0.4.6
+    # via -r examples/requirements.txt
+sounddevice==0.5.6
+    # via -r examples/requirements.txt
+soundfile==0.14.0
+    # via
+    #   -r examples/requirements.txt
+    #   librosa
+    #   pyfar
+soupsieve==4.1.5
+    # via beautifulsoup4
+soxr==1.2.0
+    # via librosa
+spacy==3.8.21
+    # via -r examples/requirements.txt
+spacy-legacy==3.0.12
+    # via spacy
+spacy-loggers==1.0.5
+    # via spacy
+sparsediffpy==0.10.0
+    # via cvxpy
+sphinx==9.1.1
+    # via -r examples/requirements.txt
+sphinxcontrib-applehelp==2.0.0
+    # via sphinx
+sphinxcontrib-devhelp==2.0.0
+    # via sphinx
+sphinxcontrib-htmlhelp==2.1.0
+    # via sphinx
+sphinxcontrib-jsmath==2.0.0
+    # via sphinx
+sphinxcontrib-qthelp==2.0.0
+    # via sphinx
+sphinxcontrib-serializinghtml==2.0.0
+    # via sphinx
+sqlalchemy==2.1.10
+    # via
+    #   -r examples/requirements.txt
+    #   alembic
+    #   langchain-classic
+    #   langchain-community
+    #   mlflow
+    #   optuna
+    #   sqlmodel
+sqlite-fts4==1.0.3
+    # via sqlite-utils
+sqlite-utils==4.4
+    # via -r examples/requirements.txt
+sqlite-vec==0.1.9
+    # via
+    #   -r examples/requirements.txt
+    #   langgraph-checkpoint-sqlite
+sqlmodel==0.0.50
+    # via -r examples/requirements.txt
+sqlparse==0.6.1
+    # via
+    #   django
+    #   mlflow-skinny
+srsly==2.5.6
+    # via
+    #   spacy
+    #   thinc
+    #   weasel
+srt==3.5.3
+    # via vosk
+sse-starlette==3.8.0
+    # via mcp
+sspilib==0.6.0
+    # via pyspnego
+stack-data==0.6.3
+    # via ipython
+starlette==1.10.0
+    # via
+    #   fastapi
+    #   fastmcp-slim
+    #   gradio
+    #   marimo
+    #   mcp
+    #   mlflow-skinny
+    #   nicegui
+    #   openai-agents
+    #   shiny
+    #   sse-starlette
+    #   streamlit
+statsmodels==0.15.0
+    # via
+    #   -r examples/requirements.txt
+    #   darts
+    #   feature-engine
+    #   pingouin
+    #   plotnine
+    #   scikit-posthocs
+    #   tsfresh
+stevedore==5.10.0
+    # via bandit
+streamlit==1.68.0
+    # via -r examples/requirements.txt
+stringzilla==5.3.2
+    # via albucore
+stumpy==1.14.1
+    # via tsfresh
+supervision==0.33.4
+    # via -r examples/requirements.txt
+sweetviz==2.3.3
+    # via -r examples/requirements.txt
+sympy==1.14.0
+    # via
+    #   -r examples/requirements.txt
+    #   torch
+tables==3.11.1
+    # via
+    #   -r examples/requirements.txt
+    #   acoular
+tabulate==0.10.0
+    # via
+    #   -r examples/requirements.txt
+    #   acoustics
+    #   camelot-py
+    #   docling-core
+    #   pingouin
+    #   pymupdf
+    #   sqlite-utils
+tenacity==9.2.1
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   instructor
+    #   langchain-community
+    #   langchain-core
+    #   papermill
+    #   ragas
+tensorboard==2.20.0
+    # via -r examples/requirements.txt
+tensorboard-data-server==0.7.2
+    # via tensorboard
+termcolor==3.4.0
+    # via
+    #   -r examples/requirements.txt
+    #   fire
+    #   pyshark
+terminado==0.19.0
+    # via
+    #   jupyter-server
+    #   jupyter-server-terminals
+textparser==0.26.2
+    # via cantools
+texttable==1.7.5
+    # via py7zr
+thinc==10.0.0
+    # via spacy
+threadpoolctl==3.8.0
+    # via
+    #   better-optimize
+    #   blosc2
+    #   imbalanced-learn
+    #   pymc
+    #   scikit-learn
+tifffile==2026.12.12
+    # via scikit-image
+tiktoken==0.14.0
+    # via
+    #   -r examples/requirements.txt
+    #   langchain-openai
+    #   litellm
+    #   ragas
+timm==1.0.32
+    # via -r examples/requirements.txt
+tinycss2==1.5.1
+    # via
+    #   cssselect2
+    #   nicegui
+    #   weasyprint
+tinydb==4.9.0
+    # via -r examples/requirements.txt
+tinyhtml5==2.1.0
+    # via weasyprint
+tldextract==5.4.0
+    # via drissionpage
+tokenizers==0.23.3
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   faster-whisper
+    #   langchain-huggingface
+    #   litellm
+    #   sentence-transformers
+    #   transformers
+toml==0.10.2
+    # via -r examples/requirements.txt
+tomli==2.5.0
+    # via
+    #   nab
+    #   nab-project
+tomli-w==1.2.0
+    # via -r examples/requirements.txt
+tomlkit==0.14.0
+    # via
+    #   gradio
+    #   kernels
+    #   marimo
+toolz==1.2.0
+    # via
+    #   -r examples/requirements.txt
+    #   dask
+    #   partd
+torch==2.15.0
+    # via
+    #   -r examples/requirements.txt
+    #   accelerate
+    #   docling-ibm-models
+    #   docling-slim
+    #   easyocr
+    #   kornia
+    #   lightning
+    #   optimum
+    #   peft
+    #   pytorch-lightning
+    #   safetensors
+    #   sentence-transformers
+    #   timm
+    #   torchaudio
+    #   torchmetrics
+    #   torchvision
+    #   ultralytics
+    #   ultralytics-thop
+torchaudio==2.11.1
+    # via -r examples/requirements.txt
+torchinfo==1.8.0
+    # via -r examples/requirements.txt
+torchmetrics==1.9.0
+    # via
+    #   -r examples/requirements.txt
+    #   lightning
+    #   pytorch-lightning
+torchvision==0.29.2
+    # via
+    #   -r examples/requirements.txt
+    #   docling-ibm-models
+    #   docling-slim
+    #   easyocr
+    #   timm
+    #   ultralytics
+tornado==6.6.2
+    # via
+    #   bokeh
+    #   ipykernel
+    #   jupyter-client
+    #   jupyter-server
+    #   jupyterlab
+    #   nbdime
+    #   notebook
+    #   pywebio
+    #   snakeviz
+    #   terminado
+tqdm==4.70.1
+    # via
+    #   -r examples/requirements.txt
+    #   aerosandbox
+    #   ansys-dpf-core
+    #   chromadb
+    #   darts
+    #   datasets
+    #   docling-slim
+    #   faster-whisper
+    #   huggingface-hub
+    #   instructor
+    #   lightning
+    #   modelscope
+    #   modelscope-hub
+    #   mpire
+    #   nltk
+    #   noisereduce
+    #   optuna
+    #   panel
+    #   papermill
+    #   peft
+    #   pytorch-lightning
+    #   ragas
+    #   rapidocr
+    #   rapidocr-onnxruntime
+    #   sdypy-ema
+    #   semchunk
+    #   sentence-transformers
+    #   shap
+    #   spacy
+    #   supervision
+    #   sweetviz
+    #   transformers
+    #   tsfresh
+    #   umap-learn
+    #   vosk
+traitlets==5.16.1
+    # via
+    #   ipykernel
+    #   ipympl
+    #   ipython
+    #   ipywidgets
+    #   jupyter-builder
+    #   jupyter-client
+    #   jupyter-console
+    #   jupyter-core
+    #   jupyter-events
+    #   jupyter-server
+    #   jupyterlab
+    #   matplotlib-inline
+    #   nbclient
+    #   nbconvert
+    #   nbformat
+    #   voila
+traits==7.3.0
+    # via
+    #   -r examples/requirements.txt
+    #   acoular
+trame==4.0.0
+    # via cadquery
+trame-client==4.1.5
+    # via
+    #   trame
+    #   trame-components
+    #   trame-vtk
+    #   trame-vuetify
+trame-common==1.3.1
+    # via
+    #   trame
+    #   trame-client
+    #   trame-server
+trame-components==2.5.0
+    # via cadquery
+trame-server==4.1.3
+    # via trame
+trame-vtk==2.11.17
+    # via cadquery
+trame-vuetify==3.3.0
+    # via cadquery
+transformers==5.27.1
+    # via
+    #   -r examples/requirements.txt
+    #   docling-core
+    #   docling-ibm-models
+    #   optimum
+    #   peft
+    #   sentence-transformers
+tree-sitter==0.26.1
+    # via docling-core
+tree-sitter-c==0.24.2
+    # via docling-core
+tree-sitter-javascript==0.25.0
+    # via docling-core
+tree-sitter-python==0.25.0
+    # via docling-core
+tree-sitter-typescript==0.23.2
+    # via docling-core
+trimesh==5.2.5
+    # via -r examples/requirements.txt
+trio==0.35.0
+    # via
+    #   selenium
+    #   trio-websocket
+trio-websocket==0.12.2
+    # via selenium
+truststore==0.10.5
+    # via
+    #   httpcore2
+    #   httpx2
+    #   nab-index
+tsfresh==0.21.2
+    # via -r examples/requirements.txt
+ttkbootstrap==2.2.8
+    # via -r examples/requirements.txt
+turbohtml==1.17.3
+    # via nbconvert
+typer==0.27.3
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   doclang
+    #   docling-core
+    #   docling-slim
+    #   fipy
+    #   gradio
+    #   hf-gradio
+    #   instructor
+    #   ragas
+    #   spacy
+    #   transformers
+    #   weasel
+typing-extensions==4.16.0
+    # via
+    #   aiohttp
+    #   aiologic
+    #   aiosignal
+    #   alembic
+    #   altair
+    #   ansys-tools-common
+    #   anthropic
+    #   anyio
+    #   arviz-base
+    #   autogen-core
+    #   azure-core
+    #   azure-storage-blob
+    #   beautifulsoup4
+    #   chromadb
+    #   click-repl
+    #   culsans
+    #   darts
+    #   dash
+    #   docling-core
+    #   elasticsearch
+    #   exceptiongroup
+    #   ezdxf
+    #   fastapi
+    #   fastmcp-slim
+    #   fipy
+    #   flexcache
+    #   flexparser
+    #   formulaic
+    #   gradio
+    #   gradio-client
+    #   graphene
+    #   grpcio
+    #   htmltools
+    #   httpx2
+    #   huggingface-hub
+    #   jupyter-client
+    #   kubernetes
+    #   langchain-core
+    #   langchain-mcp-adapters
+    #   langchain-protocol
+    #   langsmith
+    #   lightning
+    #   lightning-utilities
+    #   line-profiler
+    #   litellm
+    #   mcp
+    #   mcp-types
+    #   minio
+    #   mlflow-skinny
+    #   mypy
+    #   nidaqmx
+    #   nitypes
+    #   numcodecs
+    #   numpy-stl
+    #   ocrmypdf
+    #   onnx
+    #   openai
+    #   openai-agents
+    #   opentelemetry-api
+    #   opentelemetry-exporter-otlp-proto-grpc
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+    #   oracledb
+    #   panel
+    #   pint
+    #   plumbum
+    #   polyfactory
+    #   posthog
+    #   py-key-value-aio
+    #   pydantic
+    #   pydantic-core
+    #   pydantic-settings
+    #   pymc
+    #   pytest-asyncio
+    #   python-can
+    #   python-docx
+    #   python-oxmsg
+    #   python-pptx
+    #   python-utils
+    #   pytorch-lightning
+    #   pyvisa
+    #   pyvisa-py
+    #   pyvista
+    #   pyvista-validation
+    #   referencing
+    #   selenium
+    #   sentence-transformers
+    #   shiny
+    #   soundfile
+    #   sqlalchemy
+    #   sqlmodel
+    #   starlette
+    #   streamlit
+    #   torch
+    #   typing-inspection
+    #   zarr
+typing-inspection==0.4.5
+    # via
+    #   fastapi
+    #   mcp
+    #   pydantic
+    #   pydantic-settings
+tzdata==2026.6
+    # via
+    #   -r examples/requirements.txt
+    #   arrow
+    #   django
+    #   exchangelib
+    #   faker
+    #   kombu
+    #   mizani
+    #   pandas
+    #   pendulum
+    #   python-dateutil
+    #   tzlocal
+tzlocal==5.4.5
+    # via
+    #   -r examples/requirements.txt
+    #   apscheduler
+    #   celery
+    #   dateparser
+    #   exchangelib
+    #   extract-msg
+    #   nidaqmx
+ua-parser==1.0.2
+    # via user-agents
+ua-parser-builtins==202610
+    # via ua-parser
+uharfbuzz==0.57.0
+    # via ocrmypdf
+uiautomation==2.0.29
+    # via -r examples/requirements.txt
+ultralytics==8.4.239
+    # via -r examples/requirements.txt
+ultralytics-platform==0.2.7
+    # via ultralytics
+ultralytics-thop==2.2.5
+    # via ultralytics
+umap-learn==0.6.0
+    # via -r examples/requirements.txt
+uncalled-for==0.7.0
+    # via fastmcp-slim
+uncertainties==3.2.3
+    # via -r examples/requirements.txt
+uri-template==1.3.0
+    # via jsonschema
+urllib3==2.8.0
+    # via
+    #   -r examples/requirements.txt
+    #   botocore
+    #   databricks-sdk
+    #   docker
+    #   dulwich
+    #   elastic-transport
+    #   instructor
+    #   kubernetes
+    #   locust
+    #   minio
+    #   modelscope
+    #   modelscope-hub
+    #   nab-index
+    #   openai-agents
+    #   posthog
+    #   pyfar
+    #   requests
+    #   responses
+    #   selenium
+user-agents==2.2.0
+    # via pywebio
+uuid-utils==0.20.0
+    # via
+    #   langchain-core
+    #   langsmith
+uvicorn==0.57.0
+    # via
+    #   -r examples/requirements.txt
+    #   chromadb
+    #   fastmcp-slim
+    #   gradio
+    #   marimo
+    #   mcp
+    #   mlflow-skinny
+    #   nicegui
+    #   shiny
+    #   streamlit
+vine==5.1.0
+    # via
+    #   amqp
+    #   celery
+    #   kombu
+virtualenv==21.18.1
+    # via
+    #   -r examples/requirements.txt
+    #   pre-commit
+viztracer==1.1.1
+    # via -r examples/requirements.txt
+voila==0.5.13
+    # via -r examples/requirements.txt
+vosk==0.3.45
+    # via -r examples/requirements.txt
+vtk==9.6.2
+    # via
+    #   cadquery-ocp
+    #   pyvista
+    #   sdynpy
+waitress==3.0.2
+    # via
+    #   -r examples/requirements.txt
+    #   mlflow
+wasabi==1.1.3
+    # via
+    #   spacy
+    #   thinc
+    #   weasel
+watchdog==7.1.1
+    # via
+    #   -r examples/requirements.txt
+    #   mkdocs
+    #   streamlit
+watchfiles==1.3.0
+    # via
+    #   fastmcp-slim
+    #   shiny
+    #   uvicorn
+wcwidth==0.9.6
+    # via
+    #   prettytable
+    #   prompt-toolkit
+weasel==1.1.0
+    # via spacy
+weasyprint==70.0
+    # via -r examples/requirements.txt
+webcolors==25.10.0
+    # via jsonschema
+webencodings==0.6.1
+    # via
+    #   bleach
+    #   cssselect2
+    #   html5lib
+    #   tinycss2
+    #   tinyhtml5
+websocket-client==1.9.2
+    # via
+    #   -r examples/requirements.txt
+    #   drissionpage
+    #   jupyter-server
+    #   kubernetes
+    #   python-socketio
+    #   selenium
+websockets==17.4
+    # via
+    #   -r examples/requirements.txt
+    #   docling-slim
+    #   fastmcp-slim
+    #   langgraph-sdk
+    #   langsmith
+    #   marimo
+    #   mcp-use
+    #   openai-agents
+    #   shiny
+    #   streamlit
+    #   uvicorn
+    #   voila
+    #   vosk
+werkzeug==3.1.9
+    # via
+    #   dash
+    #   flask
+    #   flask-cors
+    #   flask-login
+    #   locust
+    #   open3d
+    #   tensorboard
+wheel==0.48.0
+    # via
+    #   -r examples/requirements.txt
+    #   pip-tools
+widgetsnbextension==4.0.16
+    # via ipywidgets
+win-unicode-console==0.5
+    # via pcodedmp
+win32-setctime==1.2.1
+    # via loguru
+winshell==0.6
+    # via -r examples/requirements.txt
+wmi==1.5.1
+    # via
+    #   -r examples/requirements.txt
+    #   screen-brightness-control
+wordcloud==1.9.6
+    # via -r examples/requirements.txt
+wrapt==1.17.3
+    # via
+    #   aiologic
+    #   deprecated
+    #   formulaic
+    #   python-can
+    #   smart-open
+wslink==2.7.0
+    # via
+    #   trame
+    #   trame-server
+wsproto==1.3.2
+    # via
+    #   simple-websocket
+    #   trio-websocket
+wxpython==4.3.2
+    # via -r examples/requirements.txt
+xarray==2026.12.0
+    # via
+    #   -r examples/requirements.txt
+    #   arviz-base
+    #   arviz-stats
+    #   darts
+    #   pandas-flavor
+    #   xarray-einstats
+xarray-einstats==0.11.0
+    # via arviz-stats
+xgboost==3.4.1
+    # via -r examples/requirements.txt
+xlrd==2.0.2
+    # via -r examples/requirements.txt
+xlsxwriter==3.3.6
+    # via
+    #   -r examples/requirements.txt
+    #   python-pptx
+xlwings==0.37.17
+    # via -r examples/requirements.txt
+xmltodict==1.1.1
+    # via -r examples/requirements.txt
+xxhash==4.1.0
+    # via
+    #   datasets
+    #   langgraph
+    #   langsmith
+xyzservices==2026.9.1
+    # via bokeh
+yagmail==0.16.0
+    # via -r examples/requirements.txt
+yarl==1.25.1
+    # via aiohttp
+yellowbrick==1.5
+    # via -r examples/requirements.txt
+zarr==3.4.2
+    # via -r examples/requirements.txt
+zipp==4.1.2
+    # via importlib-metadata
+zope-event==6.2
+    # via gevent
+zope-interface==8.7
+    # via gevent
+zopfli==0.4.3
+    # via fonttools
+zstandard==0.26.0
+    # via
+    #   -r examples/requirements.txt
+    #   langsmith

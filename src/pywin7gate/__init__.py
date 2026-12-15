@@ -4,4 +4,4 @@
 Works on any official CPython 3.9+ x64 tree prepared by tools/build_pack.py.
 See the repository README.md and docs/design.md for the architecture.
 """
-__version__ = "2.0.0"
+__version__ = "0.2.0"
