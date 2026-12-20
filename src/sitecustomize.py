@@ -95,9 +95,10 @@ except Exception:
 #     dispatch being the prime example) can then never resolve to foreign
 #     shims, and foreign DLL directories stay out of the loader search path.
 #   * sys.path entries that live inside a foreign installation (typically
-#     injected by a host PYTHONPATH) are dropped.  The C launchers already
-#     clear PYTHONHOME/PYTHONPATH before the interpreter boots; this is the
-#     in-process net for payload exes started directly.
+#     injected by a host PYTHONPATH) are dropped.  This is the in-process net
+#     for payload exes started directly, and it is why the launchers leave
+#     PYTHONPATH/PYTHONHOME/PYTHONSTARTUP alone by default; PYW7_HERMETIC=1
+#     asks them to clear that configuration before the interpreter boots.
 #   * the shared per-user site (%APPDATA%\Python, common to every install of
 #     the same Python version) is removed; activation-identity variables of
 #     other environments (VIRTUAL_ENV, CONDA_*) are cleared so subprocesses
@@ -232,9 +233,11 @@ try:
                 pass
 
         # activation identity of OTHER environments must not leak into
-        # subprocesses launched from this tree
-        for _v in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
-                   "VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT",
+        # subprocesses launched from this tree.  The caller's own
+        # PYTHONPATH/PYTHONHOME/PYTHONSTARTUP are deliberately kept: the only
+        # real hazard (a foreign install on the path) is already removed by
+        # the PATH/sys.path scrub above.
+        for _v in ("VIRTUAL_ENV", "VIRTUAL_ENV_PROMPT",
                    "CONDA_PREFIX", "CONDA_PREFIX_1", "CONDA_DEFAULT_ENV",
                    "CONDA_EXE", "CONDA_PYTHON_EXE", "CONDA_SHLVL",
                    "CONDA_BAT", "_CE_CONDA", "_CE_M"):

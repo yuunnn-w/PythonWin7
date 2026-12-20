@@ -15,17 +15,24 @@ VIRTUAL_ENV, and asserts the tree's interpreter:
   I3  CONDA_*/VIRTUAL_ENV activation identity is cleared
   I4  the shared per-user site (%APPDATA%\\Python) is disabled
   I5  the scrub propagates to grandchildren (subprocess of subprocess)
-  I6  a hostile PYTHONHOME does not hijack boot (C launchers clear it)
-  I7  a hostile PYTHONPATH never enters sys.path (shadow module must NOT
-      be importable)
+  I6  a hostile PYTHONHOME is passed through to the interpreter: CPython's own
+      "no stdlib there" error is what the user gets (no crash, no silent
+      ignoring of the caller's configuration)
+  I6b PYW7_HERMETIC=1 makes the launcher ignore a foreign PYTHONHOME and the
+      tree boots from its own layout
+  I7  the caller's PYTHONPATH is honoured -- a shadow module on it IS
+      importable (the tree does not strip the caller's Python configuration)
+  I7b PYW7_HERMETIC=1 restores the boot-time stripping for machines whose
+      global Python configuration is already foreign
 
 Stdlib only; runs on the dev machine and on the bare Win7 target:
 
     python tests\\test_isolation.py --tree <PYTHON_DIR>
 
 Exit code 0 = all checks pass.  Escape hatch under test: PYW7ISOLATE=0
-disables the in-process half (sitecustomize); the C launchers' boot-time
-PYTHONHOME/PYTHONPATH clearing is unconditional.
+disables the in-process half (sitecustomize); PYW7_HERMETIC=1 additionally
+asks the C launchers to clear PYTHONHOME/PYTHONPATH/PYTHONSTARTUP before the
+interpreter boots (off by default).
 """
 import argparse
 import json
@@ -193,9 +200,21 @@ print("RESULT " + json.dumps(out))
     env2["PYTHONHOME"] = fakehome
     p3 = subprocess.run([py, "-c", "import sys; print('BOOT OK')"],
                         env=env2, capture_output=True, text=True, timeout=180)
-    record("I6 boots with hostile PYTHONHOME",
-           p3.returncode == 0 and "BOOT OK" in p3.stdout,
-           probe_note(p3, p3.stdout.strip() or p3.stderr.strip()[-160:]))
+    # Conformance: a PYTHONHOME that points somewhere else is the caller's
+    # choice, so CPython's own "no stdlib here" diagnosis must be what the
+    # user sees -- a clean interpreter error, not a crash and not silence.
+    i6_text = (p3.stdout + p3.stderr)
+    record("I6 hostile PYTHONHOME gives CPython's own error",
+           p3.returncode not in CRASH_CODES and p3.returncode != 0 and
+           "encodings" in i6_text,
+           probe_note(p3, i6_text.strip().splitlines()[-1] if i6_text.strip() else ""))
+    env2b = dict(env2)
+    env2b["PYW7_HERMETIC"] = "1"
+    p3b = subprocess.run([py, "-c", "import sys; print('BOOT OK')"],
+                         env=env2b, capture_output=True, text=True, timeout=180)
+    record("I6b PYW7_HERMETIC=1 ignores a foreign PYTHONHOME",
+           p3b.returncode == 0 and "BOOT OK" in p3b.stdout,
+           probe_note(p3b, p3b.stdout.strip() or p3b.stderr.strip()[-160:]))
 
     shadow = _mktmp(prefix="pyw7shadow_")
     with open(os.path.join(shadow, "pyw7shadow.py"), "w") as fh:
@@ -206,9 +225,24 @@ print("RESULT " + json.dumps(out))
                         capture_output=True, text=True, timeout=180)
     i7_detail = probe_note(p4, p4.stderr.strip().splitlines()[-1]
                            if p4.stderr else "")
-    record("I7 PYTHONPATH shadow module NOT importable",
-           p4.returncode not in CRASH_CODES and p4.returncode != 0 and
-           "pyw7shadow" in p4.stderr, i7_detail)
+    # The caller's PYTHONPATH is honoured: the tree no longer strips the
+    # PYTHON* configuration at boot (that is what the CPython test suite and
+    # every ordinary user expect).  Foreign-install protection is separate and
+    # is what I1/I2/I3/I5/I7b test.
+    record("I7 caller's PYTHONPATH is honoured",
+           p4.returncode == 0 and "pyw7shadow" not in p4.stderr, i7_detail)
+
+    # ... and the escape hatch still works: with PYW7_HERMETIC=1 the launcher
+    # strips it before the interpreter boots.
+    env4 = dict(env3)
+    env4["PYW7_HERMETIC"] = "1"
+    p5 = subprocess.run([py, "-c", "import os,sys; "
+                                   "print('HERMETIC', 'pyw7shadow' not in sys.modules, "
+                                   "os.environ.get('PYTHONPATH'))"],
+                        env=env4, capture_output=True, text=True, timeout=180)
+    record("I7b PYW7_HERMETIC=1 strips PYTHONPATH at boot",
+           p5.returncode == 0 and "HERMETIC True None" in p5.stdout,
+           probe_note(p5, p5.stdout.strip() or p5.stderr.strip()[-160:]))
 
     shutil.rmtree(fake, ignore_errors=True)
     shutil.rmtree(fakehome, ignore_errors=True)

@@ -103,7 +103,7 @@ py tests\test_isolation.py --tree %PY%        :: I1-I7 环境隔离验收
 - **杀软/EDR**：入口进程在自己进程内加载运行时层，但传播到非启动器子进程时仍用远程注入；在目标环境的杀软策略下确认无拦截，必要时加白名单或退回 `--no-vxkex`。
 - 诊断：`PYW7DEBUG=1` 后运行时层向 `%TEMP%\pykexboot-dbg.log` 写低频事件日志。任一失败按 README 故障排查表处理。
 
-已知需在真机留意的点：KxBase 的 AddDllDirectory 模拟在 Win7 上走的是模拟路径（开发机上走的是真 API），其主要受害场景（delvewheel 包）已由门禁的vendored 摊平静态化解；3.9/3.10 的 venv 链路（getpath.c 时代）建议在真机顺带验证；3.13+ 的 venv 依赖树内被替换为 PyKexLdr 的重定向器（官方 venvlauncher.exe 静态导入 api-ms-win-core-path-l1-1-0.dll，裸 Win7 起不来），3.12 及更早用官方 `Lib\venv\scripts\nt\python.exe`/`pythonw.exe` 重定向器（只导入 VERSION.dll/KERNEL32.dll，通过基线扫描、无需替换），G4 通过即已覆盖；`Scripts\*.exe` 入口 shim 已 PyKexExe 化（stub 按自身相对位置找解释器，无内嵌路径），整树搬迁/改名后无需任何命令——若目标机上某个 shim 失效，先确认它仍在 `<树>\Scripts\` 内，再手工 `python -m pywin7gate shims` 复核转换状态；目标机装有其他 Python 发行版（实测 Anaconda）时的两类干扰已由**环境隔离层**内置免疫：PATH 里的外来解释器目录被剔除、本树提到最前，jupyter_core 的 `which()` 分发只会命中本树 shim（旧症状：`python -m jupyter lab` 命中 Anaconda 的 shim 报 WinError 5）；PYTHONHOME/PYTHONPATH 在启动器层即被清除，CONDA_*/VIRTUAL_ENV 由 sitecustomize 清除，user site 关闭。真机用 `tests\test_isolation.py --tree %PY%` 验收（I1–I7）；诊断某命令实际命中谁：`python -c "from jupyter_core.command import _jupyter_abspath; print(_jupyter_abspath('lab'))"`；PATH 里的外部 node.exe（现代 Node 需 Win8+）会在 jupyterlab 启动探测时反复弹"无法定位入口"模态框，树内已对 `jupyterlab/commands.py` 的 `_yarn_config`/`_node_check` 打 SetErrorMode 补丁（build_pack step 9 自动施加），探测静默失败、弹窗消除，jupyter lab 运行本身不依赖 node。
+已知需在真机留意的点：KxBase 的 AddDllDirectory 模拟在 Win7 上走的是模拟路径（开发机上走的是真 API），其主要受害场景（delvewheel 包）已由门禁的vendored 摊平静态化解；3.9/3.10 的 venv 链路（getpath.c 时代）建议在真机顺带验证；3.13+ 的 venv 依赖树内被替换为 PyKexLdr 的重定向器（官方 venvlauncher.exe 静态导入 api-ms-win-core-path-l1-1-0.dll，裸 Win7 起不来），3.12 及更早用官方 `Lib\venv\scripts\nt\python.exe`/`pythonw.exe` 重定向器（只导入 VERSION.dll/KERNEL32.dll，通过基线扫描、无需替换），G4 通过即已覆盖；`Scripts\*.exe` 入口 shim 已 PyKexExe 化（stub 按自身相对位置找解释器，无内嵌路径），整树搬迁/改名后无需任何命令——若目标机上某个 shim 失效，先确认它仍在 `<树>\Scripts\` 内，再手工 `python -m pywin7gate shims` 复核转换状态；目标机装有其他 Python 发行版（实测 Anaconda）时的两类干扰已由**环境隔离层**内置免疫：PATH 里的外来解释器目录被剔除、本树提到最前，jupyter_core 的 `which()` 分发只会命中本树 shim（旧症状：`python -m jupyter lab` 命中 Anaconda 的 shim 报 WinError 5）；外来安装的 sys.path 条目被剔除、PATH 里的外来解释器目录被移除、CONDA_*/VIRTUAL_ENV 由 sitecustomize 清除、user site 关闭；调用者自己的 PYTHONPATH/PYTHONHOME/PYTHONSTARTUP 默认原样保留（`PYW7_HERMETIC=1` 才在启动器层清除）。真机用 `tests\test_isolation.py --tree %PY%` 验收（I1–I7）；诊断某命令实际命中谁：`python -c "from jupyter_core.command import _jupyter_abspath; print(_jupyter_abspath('lab'))"`；PATH 里的外部 node.exe（现代 Node 需 Win8+）会在 jupyterlab 启动探测时反复弹"无法定位入口"模态框，树内已对 `jupyterlab/commands.py` 的 `_yarn_config`/`_node_check` 打 SetErrorMode 补丁（build_pack step 9 自动施加），探测静默失败、弹窗消除，jupyter lab 运行本身不依赖 node。
 
 ## 3. 第三方资产校验
 
@@ -124,3 +124,16 @@ cd third_party && sha256sum -c SHA256SUMS.txt
   应与仓库同名文件逐字节一致；
 - `third_party/yy-thunks/YY-Thunks-Objs.zip`：其中 `Config/x64/6.1.7600.txt`应与 `assets/baseline/x64/6.1.7600.txt` 逐字节一致；
 - `assets/kb2999226/`：DLL 可由 `tools/extract_kb2999226.py` 从 .msu 原件重新解出对比。
+
+## 真机复验门槛（2026-12-20 验收报告 §7）
+
+修复 W7-01 起，发布前在 Win7 真机上至少跑下面这些；开发机（Win11）能复现的会先在这里过一遍：
+
+| 门槛 | 命令（在树的上一级目录） | 通过判据 |
+|---|---|---|
+| 3.12 深 C 递归（W7-01） | `Python312\python.exe -m test -q test_call test_descr test_isinstance` | 三者都是 `Tests result: SUCCESS`，不得出现 0xC00000FD |
+| 3.15 栈保护（W7-02） | `Python315\python.exe -c "import _testinternalcapi as t; t.test_threadstate_set_stack_protection()"` | 退出码 0，无 CRT 断言弹窗 |
+| 环境变量透传（W7-03） | `set PYTHONPATH=<某目录> && Python312\python.exe -c "import os,sys;print(os.environ.get('PYTHONPATH'), sys.path[0])"` | 变量值原样可见；`PYW7_HERMETIC=1` 时才被清掉（`tests/test_isolation.py` 的 I6/I6b/I7/I7b 自动化了这几条） |
+| getppid（W7-05） | `Python312\python.exe -c "import os; print(os.getppid())"` | 打印父进程 PID；当前 3.12 仍是 WinError 50（修法见 CHANGELOG，待实现） |
+| Unicode venv（W7-06） | 在含希腊文/emoji 的路径下 `Python312\python.exe -m venv <路径>` | `ensurepip` 成功 |
+| 全量套件 | `tests	est_isolation.py --tree <树>`、`tests	est_win7_tree.py --tree <树>` | 13/13、22 passed/0 failed/1 skipped |

@@ -4,7 +4,13 @@
 #
 # 规则：
 #   - 统一一份文件，同时用于 Python 3.12（全量主力）和 Python 3.15（能装的部分）
-#     两棵树；本文件不锁版本（只有 pyinstaller<6 是 Win7 目标机的硬性要求）
+#     两棵树。钉版只有三处，其余一律不写版本号：
+#       pyinstaller<6 —— Win7 目标机的硬性要求（PyInstaller 6 起弃 Win7）
+#       cadquery==2.8.0 —— 不钉它解析器会退到 cadquery 2.5.2，整条 trame 查看器栈消失
+#       protobuf>=7.37.1 —— 不写这个下界解析器会退回 protobuf 5.x 分支，连带拖旧
+#                          onnx / tensorboard / grpcio-tools / google-api-core
+#     （2026-12-20 实测：原先的 cachetools<8 已不需要，mlflow/pymc 自带的上界
+#      足够让解析结果一致，已删除）
 #   - 选版规则：核心栈必须到最新；其余每个包也逐个尝试到自己的最新；
 #     挡住核心包最新的包直接不装（原因写在被去掉的那一行旁边）
 #   - 实际安装用**生成的锁定文件**（lock_cp312.txt / lock_cp315.txt，全部 ==x.y.z），
@@ -229,7 +235,9 @@ pyEMA
 control
 librosa
 soundfile
-acoustics
+# acoustics —— 0.2.1 起不装：0.2.6 是 2022-07 的最后一版，用的是 scipy 已删除的
+# scipy.special.sph_harm，在本清单的 scipy 1.18 下 import 直接失败（两棵树实测）。
+# 同类能力由 acoular / pyroomacoustics / pyfar / pyloudnorm 覆盖。
 pyroomacoustics
 pyfar
 pyloudnorm
@@ -277,11 +285,12 @@ authlib
 pyjwt
 itsdangerous
 grpcio
-grpcio-tools  # skip315 无 cp315 wheel
-protobuf
+grpcio-tools
+protobuf>=7.37.1  # 显式下界：不写这一行时解析器会退回 protobuf 5.x 分支，连带把 onnx / tensorboard / grpcio-tools / google-api-core 一起拖旧
 pyzmq
 celery
 paramiko
+asyncssh  # 2026-12-20 新增（用户指定）：asyncio 原生 SSH/SCP/SFTP 客户端 + 服务端
 fabric
 pyftpdlib
 dnspython
@@ -395,10 +404,9 @@ langchain-mcp-adapters
 langgraph
 langgraph-checkpoint
 langgraph-checkpoint-sqlite
-pyautogen
-autogen-agentchat
-autogen-core
-autogen-ext
+# pyautogen / autogen-agentchat / autogen-core / autogen-ext —— 0.2.1 起不装：
+# autogen 把 protobuf 钉在 <6，挡住了 protobuf 7.37 / onnx 1.24 / tensorboard 2.22 /
+# grpcio-tools 1.86（后者是唯一带 cp315 wheel 的 grpcio-tools，3.15 树靠它补包）
 openai-agents
 # MCP 与 Agent 协议
 mcp
@@ -413,7 +421,7 @@ tiktoken
 instructor
 modelscope
 # RAG 与向量检索
-chromadb
+chromadb  # skip315 1.x 起依赖 onnxruntime（wheel 只到 cp314）；能装上的 0.3.23 与树里的 pydantic 2.14 不兼容，import 就失败（实测）
 faiss-cpu  # skip315 无 cp315 wheel
 rank-bm25
 sqlite-vec
@@ -431,7 +439,7 @@ prompt_toolkit
 tabulate
 loguru
 tenacity
-cachetools<8  # mlflow>=3 与 pymc>=6 都要求 cachetools<8；不压它就会让 mlflow 退到 1.27、pymc/pytensor 退到旧版
+cachetools
 diskcache
 joblib
 more-itertools

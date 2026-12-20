@@ -11,7 +11,7 @@
 - **四层纵深防御**：静态文件层 + 引导 IAT 补丁 + 运行时注入改写 + 安装门禁，一次 `build_pack.py` 全部完成；
 - **搬迁零命令、零硬编码路径**：`Scripts\*.exe` 入口 shim 全部改写为自研 PyKexExe stub（仅导入 kernel32），解释器按 stub 自身相对位置解析——整树解压到任意路径、改名、拷贝，皆开箱即用，无需运行任何命令；
 - **零系统足迹**：全部机制在 Python 目录内，目标机不打补丁、不装软件、不需要管理员；
-- **环境隔离（隐士树）**：不受目标机上其他 Python/Anaconda 干扰——启动器在创建解释器前清除 PYTHONHOME/PYTHONPATH/PYTHONSTARTUP 并关闭 user site；sitecustomize 再把 PATH 里的外来解释器目录剔除、本树提到最前，清掉 CONDA_*/VIRTUAL_ENV。`which()` 与子进程永远只命中本树；
+- **环境隔离（隐士树）**：不受目标机上其他 Python/Anaconda 干扰——默认原样透传调用者的 `PYTHONPATH`/`PYTHONHOME`/`PYTHONSTARTUP`（CPython 语义）；sitecustomize 把 PATH 里的外来解释器目录剔除、本树提到最前，把外来安装的 sys.path 条目剔掉，清掉 CONDA_*/VIRTUAL_ENV，并关闭 user site。`which()` 与子进程永远只命中本树；机器级 Python 配置本身已被污染时设 `PYW7_HERMETIC=1`，启动器会在解释器启动前清除 PYTHON* 三件套。
 - **扫描驱动，无版本硬编码**：版本 stem、入口 exe、引导补丁条目全部靠扫描目标树自动发现，换版本不用改工具；
 - **幂等、可回滚**：重复执行安全；`--restore` 一键还原（原件备份 `*.pyw7bak`、全部动作记入清单）；
 - **自带验收套件**：`tests/test_win7_tree.py`（G0–G5+S，纯 stdlib）+ `tests/test_isolation.py`（I1–I7 环境隔离验收），开发机与 Win7 目标机通用；
@@ -35,7 +35,7 @@
   └─ 5. 可搬迁 shim 层（PyKexExe）Scripts\*.exe 原生命令行 stub 全部替换为 CRT-free 自研 stub（kernel32-only），布局 [stub]["#!pyw7-relocatable"][zip 负载]。运行时按自身相对路径找 python[w].exe（venv\Scripts → 同级；树\Scripts → 上一级），再把 shim 自身作为 zipapp 交给解释器执行。无任何绝对路径：整树移动/改名/拷贝后开箱即用。原件备份在 Scripts\pyw7bak\。
 
   └─ 6. 环境隔离层（隐士树，两道闸门）——目标机上装了别的 Python/Anaconda 也互不干扰：
-     • 启动期（PyKexLdr/PyKexExe，C）：CreateProcess 前清 PYTHONHOME/PYTHONPATH/PYTHONSTARTUP、置 PYTHONNOUSERSITE=1——Python 代码跑起来之前的污染只能在 C 层拦截；
+     • 启动期（PyKexLdr/PyKexExe，C，仅当 PYW7_HERMETIC=1）：清 PYTHONHOME/PYTHONPATH/PYTHONSTARTUP、置 PYTHONNOUSERSITE=1——Python 代码跑起来之前只有 C 层能拦；默认不动调用者的环境；
      • 进程内（sitecustomize.py，每次启动）：PATH 剔除外来解释器目录（含 python.exe/pythonw.exe 的目录、其 Scripts 兄弟、conda 系），本树根/Scripts 提到最前；sys.path 剔除外来安装条目；清 VIRTUAL_ENV/CONDA_* 防子进程继承。jupyter_core 的 which() 分发这类"沿 PATH 找命令"的机制因此永远只命中本树。PYW7ISOLATE=0 可关进程内一半。
 ```
 
@@ -204,7 +204,8 @@ stub 运行时按**自身相对位置**解析解释器（先试同级 `python[w]
 | `PYW7DEBUG=1` | 运行时层向 `%TEMP%\pykexboot-dbg.log` 写低频事件日志（子进程创建、注入结果、导入改写） |
 | `PYW7HOOK=0` | 关闭加载期导入改写 hook（隔离改写引擎问题） |
 | `PYW7GATE=1` | 启用门禁（sitecustomize + audit hook；默认关闭，打包审计用） |
-| `PYW7ISOLATE=0` | 关闭 sitecustomize 的进程内环境隔离（PATH/sys.path 清洗、user site 关闭、CONDA_*/VIRTUAL_ENV 清除，以及 venv Scripts 的 shim 兜底）；启动器的 PYTHONHOME/PYTHONPATH 清除为启动完整性保底、不可关 |
+| `PYW7ISOLATE=0` | 关闭 sitecustomize 的进程内环境隔离（PATH/sys.path 清洗、user site 关闭、CONDA_*/VIRTUAL_ENV 清除，以及 venv Scripts 的 shim 兜底） |
+| `PYW7_HERMETIC=1` | 让启动器在解释器启动前清除 `PYTHONHOME`/`PYTHONPATH`/`PYTHONSTARTUP` 并置 `PYTHONNOUSERSITE=1`（默认不清理，按 CPython 语义透传调用者的配置） |
 
 ## 验证
 
@@ -338,7 +339,7 @@ PythonWin7\
 | 进程一创建子进程就崩溃 | 运行时层改写引擎异常 | `PYW7DEBUG=1` 复现并看 `%TEMP%\pykexboot-dbg.log` 最后一行；`PYW7HOOK=0` 隔离是否为改写 hook |
 | 某包调用 Win8+ API 运行期失败/崩溃 | Kx 实现的上游缺陷（覆盖是语法级的） | 查 `docs/design.md` §5.4 已知列表；如实记录并评估该包替代方案 |
 | 工具（build_pack 等）在已改造树的 python 下跑出旧行为 | 该树 sitecustomize 预装了树内旧版 pywin7gate | 工具已内置模块逐出（强制用仓库代码）；自定义脚本请同样处理或直接换解释器 |
-| 目标机上自己设的 PYTHONPATH 不生效 / 想临时关掉隔离 | 隔离层设计使然：启动器在解释器启动前清除 PYTHONHOME/PYTHONPATH（Python 侧无法自救），sitecustomize 再清洗 PATH/sys.path | 让自定义目录进 sys.path 请用 `.pth` 文件（放进 `Lib\site-packages\`，每行一个路径）；调试期可用 `PYW7ISOLATE=0` 关掉进程内一半（PATH/sys.path 清洗、user site 关闭与 CONDA_*/VIRTUAL_ENV 清除），启动器的 PYTHONHOME/PYTHONPATH 清除为启动完整性保底、不可关 |
+| 目标机上自己设的 PYTHONPATH 想生效 / 想隔离外来 Python | 默认透明：`PYTHONPATH`/`PYTHONHOME`/`PYTHONSTARTUP` 原样透传（CPython 语义）；隔离只做两件不会误伤的事：把外来安装的 sys.path 条目剔掉、把 PATH 里的外来解释器目录剔除 | 机器级 Python 配置已被污染（例如全局 PYTHONHOME 指向另一个 Python）时设 `PYW7_HERMETIC=1`；调试期可用 `PYW7ISOLATE=0` 关掉进程内清洗 |
 
 ## 升级与换版本流程（3.9–3.15+）
 

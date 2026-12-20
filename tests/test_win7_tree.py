@@ -41,9 +41,10 @@ Exit code 0 = all enabled groups pass.  --report FILE writes the same output
 as UTF-8 (a Win7 console is cp936; piping through a terminal loses text).
 """
 import argparse
+import atexit
 import os
 import re
-import atexit
+import shutil
 import subprocess
 import sys
 import tempfile

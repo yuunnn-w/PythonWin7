@@ -282,19 +282,43 @@ class GateContext:
         self._dir_extra.pop(dirname, None)
         self._scan_extra.pop(dirname, None)
 
-    def vendored_dll(self, dll_low):
+    def vendored_dll(self, dll_low, for_path=None):
         """Path of a copy of this DLL inside site-packages -- either a
         delvewheel-style ``<pkg>.libs`` bundle or another package's own
         extension module (``axscript.pyd``-style sibling imports) -- or None.
-        One walk of site-packages feeds every later lookup."""
+        One walk of site-packages feeds every later lookup.
+
+        Several files can carry the same DLL name: a package's own bundle
+        (``<pkg>.libs`` or ``<pkg>/lib``) plus the flattened copy this pipeline
+        put next to the importer.  The bundle wins -- an old flattened copy
+        otherwise shadows the real one, and a package that was upgraded in place
+        fails to load (torch 2.16 with a leftover torch 2.15 copy does exactly
+        that).  Ties break on shallower path, then newer file.
+        """
         if self.dll_index is None:
             idx = {}
             for root, _d, files in os.walk(self.sp):
                 for fn in files:
                     if fn.lower().endswith((".dll", ".pyd")):
-                        idx.setdefault(fn.lower(), os.path.join(root, fn))
+                        idx.setdefault(fn.lower(), []).append(os.path.join(root, fn))
             self.dll_index = idx
-        return self.dll_index.get(dll_low)
+        cands = self.dll_index.get(dll_low)
+        if not cands:
+            return None
+        if len(cands) == 1:
+            return cands[0]
+        same_dir_of = os.path.dirname(os.path.abspath(for_path or ""))
+
+        def rank(p):
+            try:
+                mtime = os.path.getmtime(p)
+            except OSError:
+                mtime = 0.0
+            next_to_importer = 1 if os.path.dirname(os.path.abspath(p)) == same_dir_of else 0
+            depth = len(os.path.relpath(p, self.sp).split(os.sep))
+            return (next_to_importer, depth, -mtime)
+
+        return min(cands, key=rank)
 
 
 def _classify(ctx, path, missing, runtime_cover):
@@ -398,7 +422,7 @@ def _classify(ctx, path, missing, runtime_cover):
                                    "target": rtgt, "funcs": sorted(funcs)})
             continue
         # unknown dll -> vendored inside site-packages?
-        hit = ctx.vendored_dll(low)
+        hit = ctx.vendored_dll(low, path)
         if hit:
             vendored.append(hit)
             covers.append({"kind": "vendored-copy", "dll": dll,

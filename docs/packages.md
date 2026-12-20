@@ -597,40 +597,38 @@
 
 ## 3.15 树的实际缺口（上游没有 cp315 的 Windows wheel）
 
-逐个查过 PyPI 的文件列表（2026-12-15），下面这些包的最新版本**没有** `cp315` 的
-`win_amd64` wheel，sdist 在本机也构建失败，因此只进 3.12 树。它们在
-`examples/requirements.txt` 里带着行内标记 `skip315`（原因就写在同一行），生成
-3.15 锁定时按这个标记过滤；3.12 树不受影响（上表都有 cp312 wheel）。
-3.15 只是发布数月，这类缺口会随上游发新版消失，下次发布重跑一遍即可。
+**2026-12-20 复查**：逐个查过 PyPI 的文件列表，比 0.2.0 时只补回了一个——
+**grpcio-tools**（grpcio 1.86 开始发 cp315 wheel，1.71.2 的 sdist 在本机仍编不过）。
+其余仍缺，原因写在 `examples/requirements.txt` 对应行的 `skip315` 注释里；
+3.15 锁定时按这个标记过滤，3.12 树不受影响。
 
 | 包（3.12 树里的版本） | 上游 Windows wheel 最高的 cpXXX | 备注 |
 |---|---|---|
 | onnxruntime 1.32.0 | **cp314** | 这一条是下面一整组的根因 |
 | open3d 0.20.0 | cp314 | 点云/网格处理 |
 | faster-whisper 1.2.1 | 依赖 onnxruntime | ctranslate2 本体已有 cp315 wheel |
-| rapidocr-onnxruntime 1.4.4 | 依赖 onnxruntime | 3.15 树里只有 `rapidocr` 本体（无推理引擎） |
-| langchain-chroma 1.2.0 | 依赖新版 chromadb → onnxruntime | 向量库改由 chromadb 旧版提供（见下表） |
+| rapidocr-onnxruntime 1.4.4 | 元数据 `Requires-Python <3.13` | 3.15 树里只有 `rapidocr` 本体（无推理引擎） |
+| langchain-chroma 1.2.0 | 依赖新版 chromadb → onnxruntime | |
 | h5py 3.16.0 | cp314 | HDF5 读写；3.15 树改用 `pytables`（有 cp315 wheel）或 Zarr |
 | catboost 1.2.10 | cp314 | 梯度提升 |
-| faiss-cpu 1.16.1 | cp314 | 向量检索（3.15 树用 hnswlib，有 wheel） |
+| faiss-cpu 1.16.1 | cp314 | 向量检索 |
 | gensim 4.4.0 | cp313 | NLP 主题模型 |
-| grpcio-tools 1.71.2 | cp313 | protobuf/gRPC 工具链（grpcio 本体有 cp315） |
-| kornia 0.9.2 / kornia-rs | 无 Windows wheel | 视觉算法 |
+| kornia 0.9.2 / kornia-rs | kornia-rs 只到 cp314 | 视觉算法 |
 | pyamg 5.4.1 | cp314 | 代数多重网格求解器 |
-| pyaudio 0.2.14 | cp313 | 音频 I/O（录音/播放用 soundfile 代替） |
-| pyLife 2.3.1 | cp314 | 寿命/疲劳数据模型（它依赖 h5py） |
-| sdynpy 0.24.2 | 无 Windows wheel | 声学材料建模 |
+| pyaudio 0.2.14 | cp313，sdist 需 MSVC 编译失败 | 音频 I/O（录音/播放用 soundfile 代替） |
+| pyLife 2.3.1 | 包是纯 Python，依赖 h5py（cp314） | 寿命/疲劳数据模型 |
+| sdynpy 0.24.2 | 包是纯 Python（py3-none-any），依赖 h5py（cp314） | 声学/动力学矩阵库 |
 | fasttext-wheel 0.9.2 | cp312 | 词向量/文本分类 |
 | cadquery 2.8.0（连同 cadquery-ocp、trame 查看器） | cadquery-ocp 只到 cp314 | 3.15 树没有 CAD 参数化建模；需要它就用 3.12 树 |
 | openseespy / openseespywin 3.8.0.0 | wheel 有，但 `opensees.pyd` 直接链 `python312.dll` | 3.15 树上 `import` 报 `DLL load failed`；3.12 树实测可用 |
 | pygame 2.6.1 | wheel 只到 cp313 | 无 cp315 wheel，sdist 构建需要 MSYS2 预编译包，本机构建失败 |
-| cvxpy 1.9.4（连同 osqp/qdldl/clarabel/scs/highspy/sparsediffpy） | cvxpy/osqp/qdldl 只到 cp314 | 依赖 osqp 没有 cp315 wheel，其 sdist 的 CMake 构建在本机失败 |
+| cvxpy 1.10.0 | cvxpy 本体已有 cp315 wheel | 硬依赖的 osqp / qdldl 只到 cp314，sdist 的 CMake 构建在本机失败 |
+| chromadb（0.2.1 起两棵树都不装 3.15 版本） | 1.x 依赖 onnxruntime | 能装上的 0.3.23 与 pydantic 2.14 不兼容，import 即失败（实测），已从 3.15 清单删除 |
 
 因为同一条 onnxruntime 缺口，3.15 树里这几个只能取旧版（不是压制选择，是解析
-器给不出别的）：**chromadb 0.3.23**（1.x 起依赖 onnxruntime）、**markitdown
-0.0.2**（新版经 magika → onnxruntime）、**pymupdf 1.28.2 / pymupdf4llm 2.0**
-（pymupdf>=2.2 直接依赖 onnxruntime）。3.12 树里它们都是最新版（1.5.9 / 0.1.10 /
-2.2）。
+器给不出别的）：**markitdown 0.0.2**（新版经 magika → onnxruntime；0.0.2 实测能完成
+HTML→Markdown 转换）、**pymupdf 1.28.2 / pymupdf4llm 2.0**（pymupdf>=2.2 直接依赖
+onnxruntime）。3.12 树里它们都是最新版（0.1.10 / 2.3）。
 
 ## 明确不装的库（及原因）
 
@@ -723,6 +721,36 @@
 真正加入还要走：写进 `examples/requirements.txt` → 重生成两份锁定 → `uv pip install --exact`
 → `build_pack.py`（门禁 + 全树扫描）→ 两套套件，确认没有新的裸 Win7 缺口。
 
+## 0.2.1 候选：来自 2026-12-20 Win7 验收报告 §8.3（**未装，等审阅**）
+
+报告按"内网 Agent 软件/科研/工程"的用途列了这些候选。本轮**一个都没有加进
+requirements.txt**（规则：新增包先汇报）。列在这里备查，审阅后再决定。
+
+| 优先级 | 候选 | 说明 |
+|---|---|---|
+| 高 | `distributed` | Dask 的分布式调度器（树里有 dask 没有它） |
+| 高 | `pytest-timeout`、`tox` | 测试防挂起 / 3.12+3.15 矩阵执行（`nox` 二选一） |
+| 高 | `twine`、`setuptools-scm`、`hatchling`、`flit-core`、`poetry-core` | 内网发布与常见构建后端（`build`/`wheel`/`pip-tools`/`pypiserver` 已在树里） |
+| 高 | `pip-audit`、`cyclonedx-bom` | 漏洞检查 / SBOM（内网要自建漏洞库） |
+| 高 | `meson`、`meson-python`、`scikit-build-core`、`cmake`（3.15 另加 `pybind11`） | 原生扩展构建链（Cython/CFFI/Ninja/Maturin 已在） |
+| 后端 | `djangorestframework`、`django-cors-headers`、`django-filter` | Django REST 常用组合 |
+| 采集 | `scrapy` | 大型爬取/管道/去重（动态页仍用 Playwright/Selenium） |
+| 运维 | `ldap3`、`pywinrm` | AD/LDAP 与远程 Windows 自动化 |
+| 体验 | `python-lsp-server`、`jupyterlab-lsp`、`jupyterlab-git`、`myst-parser` | LSP、Jupyter 的 Git/Markdown 工作流 |
+| 工业/.NET | `pythonnet`、`pyusb`、`canopen`；按厂商 `pycomm3`/`python-snap7`/`pyads` | 需对应 .NET / LibUSB / 厂商驱动 |
+| 地理 | `rasterio`、`rioxarray`、`folium` | 栅格与地图（GeoPandas/Shapely/pyproj 已在） |
+| 专业 | `cantera`、`thermo`、`scikit-rf`、`roslibpy`（按需） | 化学/燃烧、热物性、射频、ROS Bridge |
+| 性能 | `asv`（按需） | 与 pytest-benchmark/py-spy/line-profiler/VizTracer 互补 |
+
+报告 §8.5 指出的重复功能栈（OpenCV 三个变体同装 42 个共享路径、Streamlit/Gradio/Dash/
+Panel/NiceGUI/… 全装、mlflow 三件套共享 750 个文件等）属于"按 profile 拆分环境"的
+产品决策，不在 0.2.1 里动。
+
+**已实测但 0.2.1 没有动的项**：`mcp_use 1.7.0` 与树里的 mcp 2.x 不兼容（import 失败，
+`RequestContext` 已移走）——要么升 mcp-use（会压别的包），要么删，等审阅；`weasyprint`
+缺 GObject 原生库、`mpi4py` 缺 MPI 运行时（Win7 报告实测），两者都需要包外的原生组件；
+`psycopg` 3（新项目用）报告建议加入候选。
+
 ## 安装与分发流程要点
 
 1. **机器可读清单**：`examples/requirements.txt`（除 `pyinstaller<6` 外不锁版本；
@@ -782,43 +810,54 @@
 
 （生成方法见上面「安装与分发流程要点」第 2 条；这里的表就是那份"做不到最新的清单"。）
 
-先给一个可核对的抽查结果：0.2.0 生成锁定后，从两棵树里实际存在的包里抽了 91 个主要包
-（numpy/scipy/pandas/…、torch 三件套、求解器、网格/CAD、GUI、Web、文档各面的代表条目）
-逐个与 PyPI 当时的最新稳定版比对（2026-12-15）：这 91 个里 **3.12 树有 4 个不在最新**
-（`onnx`、`mpmath`、`vtk`、`celery`），**3.15 树有 5 个**（前三者相同，另加只因为 onnxruntime
-缺 cp315 wheel 的 `pymupdf`、`markitdown`；那里的 `vtk` 反而是最新的 9.7.2）。
-抽查之外的包（`protobuf`、`tensorboard`、`grpcio-tools`、`typer`、`importlib-metadata`、
-`langchain-mcp-adapters`、`mcp-use`、`uncertainties`、`sphinx`、`pyema`、`celery`、`graphene`、
-`cachetools`）也有不在最新的，全部列在下面这张表里，每条都有解析器给的原因 —— 这张表比
-抽查更权威，它是逐个 `--constraint` 试出来的。
-核心栈（numpy 2.5.5 / scipy / pandas / matplotlib / scikit-learn 1.10.0 / torch 2.15.0 +
-torchvision 0.29.2 + torchaudio 2.11.1 / numba / polars / duckdb / opencv / PyTorch 生态）
-两棵树都在最新。
+先给一个可核对的口径：0.2.1 用 `uv pip list --outdated`（对两棵树各自的解释器）逐包与
+PyPI 当时的最新稳定版比对。0.2.0 的锁定（2026-12-15）在 2026-12-20 重跑时有
+**3.12 落后 149 项、3.15 落后 138 项**；用同一份 requirements 以 `--refresh` 重新解析后
+**两棵树各只剩 29 项不在最新**，且这 29 项逐条给出了原因（下表）。核心栈
+（numpy 2.5.5 / scipy 1.18.1 / pandas 3.1.2 / matplotlib / scikit-learn /
+torch 2.16.0 + torchvision 0.29.2 + torchaudio 2.11.1 / numba / polars / duckdb /
+opencv / transformers 5.x）两棵树都在最新。
 
-生成锁定时所有包都不带版本上限（除上面三处有意的），下面的版本是解析器在
-"其它包都取最新"的前提下能给出的最高版本；每条都单独用 `--constraint` 强制过
-更高版本验证过（uv 的判据原文摘要在下面）。两棵树口径一致，除非注明只影响一棵。
+**生成锁定必须带 `--refresh`。** 实测：uv 的热缓存会退回更早的元数据视图，同一个
+requirements 在旧缓存上解析出 onnx 1.22.0 / tensorboard 2.20.0，在干净缓存或加
+`--refresh` 时解析出 onnx 1.24.0 / tensorboard 2.22.0。两份独立干净缓存的结果一致。
 
-| 包 | 树里的版本 | 上游最新 | 挡住它的东西 |
-|---|---|---|---|
-| protobuf | 5.29.6 | 7.37.0 | `autogen-core 0.7.5` 要 `protobuf>=5.29.3,<5.30`；取 7.37 会把 autogen 整栈压回 2023 年的 0.0.x |
-| onnx | 1.22.0 | 1.23.2 | 1.23.x 要 protobuf≥7 → 同上一条 |
-| tensorboard | 2.20.0 | 2.22.0 | 2.22 要 protobuf≥6 → 同上一条 |
-| grpcio-tools | 1.71.2 | 1.86.x | 1.86 要 `protobuf>=7.35,<8` → 同上一条 |
-| typer | 0.27.3 | 0.29.3 | `docling` 要 `typer>=0.19,<0.28`（docling 是本清单里的 PDF 解析主力，不让它后退） |
-| vtk | 9.6.2 | 9.7.2 | `cadquery-ocp` 的元数据是 `vtk==9.6.2` 精确锁定。为了 CAD 栈（cadquery 2.8 + OCP 7.9.3.1 + trame 查看器）取最新而接受这一条；3.15 树没有 cadquery（OCP 只到 cp314），那里的 vtk 就是 9.7.2 |
-| celery | 5.6.3 | 5.7.0 | 与 python-dateutil 互斥：celery 5.7 要 `python-dateutil<3`，而 dateutil 4.0.0 是最新。两棵树统一取 dateutil 最新（代价：celery 5.6.3、graphene 3.4，holidays 反而更新） |
-| graphene | 3.4 | 3.4.3 | 同上 |
-| importlib-metadata | 8.9.0 | 10.2.0 | 强制 10.2.0 会把 `litellm` 从 1.113.4 压到 1.83.0 |
-| langchain-mcp-adapters | 0.3.1 | 0.3.2 | 强制 0.3.2 会把 `fastmcp` 从 4.2.9 压到 3.4.15（`mcp-use 1.7.0→1.7.1` 同一条） |
-| mcp-use | 1.7.0 | 1.7.1 | 同上 |
-| uncertainties | 3.2.3 | 3.2.4 | 3.2.4 已被上游 yank（原因写的是 "annoying FutureWarnings"），3.2.3 就是可用的最新 |
-| mpmath | 1.3.0 | 1.4.1 | `sympy` 要 `mpmath>=0.19,<1.4`；为了 sympy 最新 |
-| sphinx（只 3.12 树） | 9.1.1 | 9.2.0 | 9.2.0 的 `Requires-Python` 是 >=3.13（3.15 树里就是 9.2.0） |
-| pyema（只 3.12 树） | 0.31.0 | 0.32.0 | 同上：0.32.0 要 Python>=3.13（3.15 树里就是 0.32.0） |
-| chromadb（只 3.15 树） | 0.3.23 | 1.5.9 | 1.x 起依赖 onnxruntime，而 onnxruntime 的 wheel 只到 cp314 |
-| markitdown（只 3.15 树） | 0.0.2 | 0.1.10 | 新版经 `magika` → onnxruntime，同上 |
-| pymupdf / pymupdf4llm（只 3.15 树） | 1.28.2 / 2.0 | 2.2 | `pymupdf>=2.2` 直接依赖 onnxruntime，同上（3.12 树里两个都是 2.2） |
+**下界也是必要的。** 解析器不保证给出"每个包都最大"的解：不加下界时它可能落在旧的
+protobuf 5.x 分支上，连带把 onnx / tensorboard / grpcio-tools / google-api-core 一起拖旧。
+所以 `examples/requirements.txt` 里写了 `protobuf>=7.37.1`，并在同一行注明原因。
+同理 `cadquery==2.8.0` 也不能去掉——去掉后解析器会退到 cadquery 2.5.2，整条 trame
+查看器栈消失（实测）。
+
+下表是 2026-12-20 剩下的 29 项。"硬"是上游元数据直接互斥（强制最新版就无解）；
+"软"是单独钉版可解、但代价是别的包后退——这类一律按"核心栈优先"取舍，代价列写清楚。
+
+| 包 | 树里的版本 | 上游最新 | 类型 | 挡住它的东西 / 强行升的代价 |
+|---|---|---|---|---|
+| pyinstaller | 5.13.2 | 6.22.3 | 有意钉住 | PyInstaller 6 起官方弃 Win7；这是清单里唯一为 Win7 支持的硬钉 |
+| vtk | 9.6.2 | 9.7.2 | 硬 | `cadquery-ocp 7.9.3.1.1` 元数据 `vtk==9.6.2` 精确锁定（3.15 树没有 cadquery，那里的 vtk 是 9.7.2） |
+| cadquery-ocp / -proxy | 7.9.3.1.1 | 8.0.1.1.0 | 硬 | `cadquery>=2.8.0` 要求 `cadquery-ocp>=7.9.3.1,<8.0`，上游还没有用 OCP 8 的 cadquery |
+| multimethod | 1.12 | 2.1 | 硬 | `cadquery>=2.8.0` 要求 `multimethod>=1.11,<2.0` |
+| tokenizers | 0.23.3 | 1.0.0 | 硬 | `faster-whisper` 要求 `tokenizers` 0.13–0.23 区间；transformers 5.x 也用这一支 |
+| typer | 0.27.3 | 0.29.5 | 硬 | `docling` 要求 `typer<0.28`（docling 是清单里的 PDF 结构化解析主力） |
+| pymdown-extensions | 11.0.2 | 14.0.1 | 硬 | `mkdocs-material` 与 `marimo` 都要求 `pymdown-extensions<11` |
+| srsly | 2.5.6 | 3.0.1 | 硬 | spaCy 一支的编译依赖，3.x 的 wheel/sdist 在本机不可用 |
+| semchunk（只 3.15） | 3.2.5 | 4.1.1 | 硬 | `langchain-text-splitters`/`ragas` 要求 `semchunk>=2.2,<3` 一类上界 |
+| cachetools | 7.3.6 | 8.0.5 | 软 | 强行取 8.0.5 会把 mlflow 压回 1.27、连带 22 项后退、11 项消失（实测） |
+| cryptography | 50.0.2 | 51.0.1 | 软 | 强行取 51 会把 mlflow 3.18.2→3.2.0、datasets 5.2→1.1.1、litellm 后退（实测） |
+| celery | 5.6.3 | 5.7.0 | 软 | 5.7 要求 `python-dateutil<3`，而 dateutil 4.0.0 是最新；两棵树统一取 dateutil 最新 |
+| importlib-metadata | 8.9.0 | 10.2.0 | 软 | 强行取 10.2 会压 litellm / datasets / docling 后退（实测） |
+| google-api-core / proto-plus / googleapis-common-protos | 2.46.2 / 1.29.0 / 1.76.0 | 已最新 | — | 本轮已随 protobuf 7 一起升到最新（原先被 autogen 钉住，见"本轮移除"） |
+| graphql-core | 3.2.14 | 3.3.2 | 软 | `graphene 3.4.3` 要求 `graphql-core<3.3`；取 3.3.2 就得让 graphene 后退 |
+| graphene | 3.4 | 3.4.3 | 软 | 同上（二者互斥，取的是能让对方保持最新的组合） |
+| invoke | 2.2.1 | 3.0.3 | 硬 | `fabric 3.2.3` 要求 `invoke<3.0` |
+| albucore | 0.0.24 | 0.3.17 | 软 | 0.3.x 与 `albumentations 2.0.8` 的组合要求这一支 |
+| doclang / pyvista-validation / sofar / mpmath / jiter / tomlkit / tree-sitter / docutils / mcp-use / langchain-mcp-adapters / safehttpx / audioop-lts | 见锁定 | 见上表 out | 软 | 都是被各自主包（docling / pyvista / sonar / sympy / openai / streamlit / marimo / litellm / gradio / speechrecognition 等）的上界钉住；强行钉新版会让那个主包后退一个主版本 |
+
+本轮（0.2.1）移除的包：`pyautogen` / `autogen-agentchat` / `autogen-core` /
+`autogen-ext`（把 protobuf 钉在 <6，挡住了 6 个核心包的最新）、`acoustics`
+（2022-07 的 0.2.6 用 `scipy.special.sph_harm`，SciPy 已删除，两棵树 import 均失败）、
+以及 3.15 树上的 `chromadb 0.3.23` 及其专属依赖 `clickhouse-connect` / `hnswlib`
+（1.x 需要 onnxruntime，能装上的 0.3.23 与树里的 pydantic 2.14 不兼容，import 即失败）。
 
 曾经压制、这一轮已经解开的：`jupyterlab`（4.6.7→4.7.0）、`notebook`（7.6.6→7.7.0）、
 `python-dateutil`（2.9.0→4.0.0）、`mlflow`（1.27.0→3.18.1，只 3.15 树）、

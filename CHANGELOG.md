@@ -3,6 +3,77 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的组织方式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.1] - 2026-12-20
+
+包清单对齐到今天的最新版；修掉这轮实测暴露的两个缺陷；按 2026-12-20 的 Win7 真机验收
+报告改掉启动器的环境策略（W7-03）。
+
+### 包清单（3.12 954 个 / 3.15 904 个，`uv pip freeze` 与锁定一致）
+
+- 升级 **3.12 树 125 项、3.15 树 111 项，0 项降级**（0.2.0 的锁定是 2026-12-15 的快照；
+  用同一份 requirements 在 2026-12-20 重解析：torch 2.15→2.16、pymupdf 2.2→2.3、
+  cvxpy 1.9.4→1.10、wxpython 4.3.2→4.4、gmsh 4.15→5.0、mypy 2.4→2.5 …）。
+- 新增 **asyncssh 2.25.0**（两棵树）。paramiko 已有（5.1.0，即最新）。
+- 3.15 补回 **grpcio-tools 1.86.1**：grpcio 1.86 起发 cp315 wheel，而 1.71.2 的 sdist 在本机编不过。
+- 删除 **pyautogen / autogen-agentchat / autogen-core / autogen-ext**：它把 protobuf 钉在
+  `<6`，挡住 protobuf 7.37 / onnx 1.24 / tensorboard 2.22 / google-api-core 2.46 /
+  proto-plus 1.29 / grpcio-tools 1.86（改完 7 个核心包一起到最新）。
+- 删除 **acoustics**：0.2.6（2022-07）用 `scipy.special.sph_harm`，SciPy 已删，两棵树
+  import 必炸；顺带解锁 scikit-posthocs 0.19→0.20。
+- 3.15 删除 **chromadb 0.3.23** 及 `clickhouse-connect` / `hnswlib`：1.x 要 onnxruntime
+  （wheel 只到 cp314），能装上的 0.3.23 与 pydantic 2.14 不兼容，import 即失败。
+- 去掉 `cachetools<8` 上限（实测 mlflow/pymc 自带同等上界，去掉后锁定不变）；新增
+  `protobuf>=7.37.1` 下界（不写时解析器会退回 protobuf 5.x 分支并拖旧 4 个包）。
+- 锁定生成命令统一加 `--refresh`：实测热 uv 缓存会给出更旧的非最大解（onnx 1.22 /
+  tensorboard 2.20 vs 1.24 / 2.22），两份独立干净缓存结果一致。
+- 仍不在最新的 29 项逐条给了原因与代价，见 `docs/packages.md` 附录 B（硬冲突 7 项，
+  "单独可升但会让主包后退" 22 项）。
+
+### 修复
+
+- **升级后陈旧的 vendored 副本（本轮新发现）**：`torch 2.16` 装好后两棵树都
+  `ImportError: cannot import name '_stop_profiler_collection'`——`torch/` 根下还留着
+  0.2.0 时摊平的 torch 2.15 `torch_python.dll` / `torch_cpu.dll`，加载器先撞到旧的。
+  修法：`fixers.refresh_copied_dlls()`（按发行包的 RECORD 认出"不是任何 wheel 的东西"，
+  用同包最新的副本覆盖；实测刷新 153 / 101 个）+ `GateContext.vendored_dll()` 选候选时
+  优先包自带的 bundle 而不是包目录里的摊平副本。重打包后 `torch 2.16.0+cpu` 实测可用。
+- **启动器环境策略（Win7 验收报告 W7-03）**：不再无条件清除 `PYTHONHOME` /
+  `PYTHONPATH` / `PYTHONSTARTUP`（`PyKexLdr`、`PyKexExe` 与 `sitecustomize` 三处），
+  默认按 CPython 语义透传；`PYW7_HERMETIC=1` 恢复旧的清除行为。外来安装的防护仍在：
+  `sitecustomize` 的 PATH 清洗与外来 `sys.path` 条目剔除不变。
+  `tests/test_isolation.py` 相应更新（I6/I6b/I7/I7b），现 13 项全过。
+- `tests/test_win7_tree.py` 临时目录清理缺 `import shutil`（退出时 NameError），已补。
+
+### 2026-12-20 真机验收报告（Win7 SP1）处理情况
+
+报告：`Win7_Python312_315_验收报告.md`（0.2.0 产物，2026-12-20 在真实 Win7 上测出）。
+
+| 编号 | 状态 | 说明 |
+|---|---|---|
+| W7-01（阻断，3.12 栈溢出） | **已修，Win11 可复现已闭环** | 根因：启动器 PE 头的栈保留是 MSVC 默认的 **1,048,576 字节**，而官方 `python312.exe` 声明 2,000,000、`python315.exe` 3,000,000。CPython 的 C 递归保护按栈界算 soft limit，1 MB 下深层 C 递归直接撞到保留区末尾 → `STATUS_STACK_OVERFLOW`。修法：`PyKexLdr`/`PyKexLdrW`/`PyKexExe` 链接加 `/STACK:3000000`（取两版官方值的大者），全树重打包。**在本机 Win11 上 0.2.0 的 3.12 树同样复现 `test_call` / `test_descr` / `test_isinstance` 三项崩溃，换成 3 MB 启动器后三项 `Tests result: SUCCESS`。** |
+| W7-02（阻断，3.15 `test_capi` 断言） | 待真机复验 | 本机 Win11 用同一棵树跑 `_testinternalcapi.test_threadstate_set_stack_protection()` 通过；该路径的栈范围来自 `GetCurrentThreadStackLimits`（本树经 KxBase：`DeallocationStack..StackBase`，与 Windows 语义一致）。1 MB→3 MB 的栈修复同时把 `hardware_stack_limits` 的范围改成 3 MB，很可能一并消除 Win7 上的断言；若仍复现，下一处要看 KxBase 的 `SetThreadStackGuarantee` 返回值。 |
+| W7-03（高，启动器删 PYTHONPATH/PYTHONHOME/PYTHONSTARTUP） | **已修** | `PyKexLdr.c`、`PyKexExe.c`、`sitecustomize.py` 三处不再无条件清除，默认按 CPython 语义透传；`PYW7_HERMETIC=1` 恢复旧行为。`tests/test_isolation.py` 的 I6/I6b/I7/I7b 相应改写，两棵树 13/13 通过。 |
+| W7-04（高，环境变量 Unicode 变 `?`） | 待真机定位 | 本机不可复现：经 `python.exe`→子进程链路，emoji/希腊文在 `os.environ` 与子进程里都完整保留。KxBase 的 `GetEnvironmentStringsW` 只是 forward 到 `kernel32`，不是它。真机上需用 `PYW7DEBUG=1` 对比 `GetEnvironmentStringsW` 与 `os.environ` 定位（更像 KexDll 的子进程环境块复制路径）。 |
+| W7-05（中，3.12 `os.getppid()` WinError 50） | 根因已定位，下一轮实现 | CPython 3.12 的 `win32_getppid` 用 `PssCaptureSnapshot`/`PssQuerySnapshot`/`PssFreeSnapshot`（Win8.1+），本树把 `api-ms-win-core-processsnapshot-*` 整个描述符重定向到 `kxbase.dll`，而 VxKex 的这三个都是返回 `ERROR_NOT_SUPPORTED` 的桩 → WinError 50；3.15 改用 `NtQueryInformationProcess` 所以正常。本机 Win11 同样复现。修法：在 `PyKexShim.dll` 里实现这三个函数（`PSS_QUERY_PROCESS_INFORMATION` 用 `NtQueryInformationProcess` 填 `ParentProcessId`），把这三个函数静态重定向到 `pykexshim.dll`。 |
+| W7-06（中，3.12 Unicode 路径 venv 失败） | 部分处理 | 与 W7-04 同源（venv 子进程）。本轮试过把 3.12 的 `Lib/venv/scripts/nt/python.exe` 也换成我们的启动器以统一 3 MB 栈，但实测会让新 venv 的 `ensurepip` 失败（`platformdirs` 的注册表查询抛 `FileNotFoundError`，官方 stub 不会），已回退——3.12 继续用官方 stub（其栈仍是 1 MB，venv 里的深层递归暂不保证）。 |
+| W7-07（中，3.15 外部检查/采样/idle DPI） | 待真机 | `shcore` 在本树重定向表里映射到 `kxuser`（VxKex），idle 高 DPI 测试失败说明 KxUser 没实现 `GetProcessDpiAwareness` 或行为不符；外部检查超时需真机调试。 |
+| W7-08（中，原版 `python3XX.exe` 崩溃） | 未动 | 是否把 `python3XX.exe`/`pythonw3XX.exe` 移入 `Lib\pyw7bak\` 并在文档里只承诺启动器入口，留待下一轮决定。 |
+| §6.5.1 readme.rst | **已修** | 两棵树根目录的 `readme.rst` 原本是第三方 WMI 包的说明，已替换为 PythonWin7 自身的入口/开关/校验说明。 |
+| §6.5.2 3.12 清单 actions 为空 | 说明 | `pywin7-pack-manifest.json` 的 `actions` 两棵树分别是 486 / 418 条（每条带 SHA-256）；报告看到的空 `actions` 是 site-packages 门禁清单里"本来就没问题、无需动作"的条目（`actions: []` 属正常）。 |
+| §8 包审计 | 部分处理 | 见上面"包清单"：删 autogen 族 / acoustics / 3.15 的 chromadb 及其依赖，补 asyncssh、3.15 的 grpcio-tools；报告 §8.3 的 35 个候选中**一个都没有加**，已整理进 `docs/packages.md` 的"0.2.1 候选"一节等审阅。报告点名的 `mcp_use 1.7.0`（与 mcp 2.x 不兼容，import 失败）、`weasyprint`（缺 GObject）、`mpi4py`（缺 MPI 运行时）属"装上但不可用/缺原生组件"，需要决定删还是补原生运行时。 |
+
+### 验收（开发机，Win11 26300）
+
+- `build_pack.py` 两棵树 RC=0，门禁 `rejected=0 error=0`；`scan_tree.py` `missing=0 errors=0`；
+  `pywin7gate verify` 0 hash problems；验收套件两棵树都是 22 passed / 0 failed / 1 skipped；
+  隔离 13/13。
+- 全量 import 体检（逐个发行包真导入，子进程超时隔离）：3.12 的 954 个里真实失败只有
+  `mcp_use 1.7.0`（与 mcp 2.x 不兼容，`RequestContext` 被移走）、`weasyprint`（缺
+  GObject 原生库）、`duckdb` 的 `adbc_driver_duckdb` 子模块（可选依赖未装）。
+- 功能冒烟（29 项真实调用）：numpy/pandas/scipy/sklearn/torch/torchvision/torchaudio/
+  numba/opencv/pyvista/open3d/faiss/casadi/tables/netCDF4/geopandas/librosa/acoular/
+  grpc/cvxpy/onnxruntime/paramiko/asyncssh/PyQt5/wxPython/pyaudio 全通过。
+
 ## [0.2.0] - 2026-12-15
 
 针对 `python312-win7-issue-report.md`（裸 Win7 SP1 实机排查报告 v3）的修复，

@@ -21,9 +21,19 @@ import os
 import shutil
 
 from . import pe as pemod
-from .iatpatch import IATPatcher
+from .iatpatch import IATPatcher, sha256_of
 
 PACK_STAMP = ".pyw7pack.stamp"
+
+
+def same_file(a, b):
+    """True when two files are byte-identical (size first, then SHA-256)."""
+    try:
+        if os.path.getsize(a) != os.path.getsize(b):
+            return False
+        return sha256_of(a) == sha256_of(b)
+    except OSError:
+        return False
 
 
 # ----------------------------------------------------------------------
@@ -101,14 +111,97 @@ def flatten_vendored(site_packages, libs_dir, dry_run=False, log=print):
         copied_to = []
         for d in sorted(dirs):
             dst = os.path.join(d, dll)
-            if not os.path.exists(dst):
-                if not dry_run:
-                    shutil.copy2(src, dst)
-                copied_to.append(d)
+            if os.path.exists(dst) and same_file(src, dst):
+                continue
+            if os.path.exists(dst):
+                # The tree was re-packed after the package was upgraded: the
+                # copy left here by the previous run is now a different build
+                # of the same DLL name, and it shadows the good one in
+                # <pkg>.libs/ (torch 2.16 + a torch 2.15 copy fails to import).
+                log("  flatten: refresh stale %s -> %s" % (dll, d))
+            else:
                 log("  flatten: %s -> %s" % (dll, d))
+            if not dry_run:
+                shutil.copy2(src, dst)
+            copied_to.append(d)
         if copied_to:
             actions.append((dll, copied_to))
     return actions
+
+
+# ----------------------------------------------------------------------
+# copies made by a previous pack run
+# ----------------------------------------------------------------------
+
+def _recorded_dlls(site_packages):
+    """{lowercased dll name: [absolute paths]} for every DLL a dist RECORD
+    claims, plus the set of those paths."""
+    by_name, claimed = {}, set()
+    for root, _d, files in os.walk(site_packages):
+        if os.path.basename(root).split(".")[-1] not in ("dist-info", "egg-info"):
+            continue
+        rec = os.path.join(root, "RECORD")
+        if not os.path.isfile(rec):
+            continue
+        try:
+            with open(rec, encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    name = line.split(",")[0].strip().strip('"').replace("\\", os.sep)
+                    name = name.replace("/", os.sep)
+                    if not name or not name.lower().endswith(".dll"):
+                        continue
+                    p = os.path.normpath(os.path.join(site_packages, name))
+                    if os.path.isfile(p):
+                        by_name.setdefault(os.path.basename(p).lower(), []).append(p)
+                        claimed.add(p)
+        except OSError:
+            continue
+    return by_name, claimed
+
+
+def refresh_copied_dlls(site_packages, dry_run=False, log=print):
+    """Overwrite the flattened DLL copies this pipeline made in an earlier run.
+
+    A copy is a file under site-packages that no dist RECORD claims while some
+    package does ship that name.  After a package is upgraded in place the old
+    copy is still sitting next to the .pyd that imports it, the loader finds it
+    first, and the package dies on a symbol the new build no longer exports
+    (measured on torch 2.16 with a torch 2.15 torch_python.dll left behind).
+    Each such copy is replaced by the file its own package ships now -- same
+    top-level package first, then the deeper bundle (<pkg>.libs, <pkg>/lib),
+    then the newer file.  Copies that already match are left untouched.
+    """
+    by_name, claimed = _recorded_dlls(site_packages)
+    if not by_name:
+        return []
+
+    def top_dir(p):
+        return os.path.relpath(p, site_packages).split(os.sep)[0].lower()
+
+    def depth(p):
+        return len(os.path.relpath(p, site_packages).split(os.sep))
+
+    refreshed = []
+    for root, _d, files in os.walk(site_packages):
+        for fn in files:
+            if not fn.lower().endswith(".dll"):
+                continue
+            path = os.path.normpath(os.path.join(root, fn))
+            if path in claimed:
+                continue
+            cands = [p for p in by_name.get(fn.lower(), []) if p != path]
+            if not cands:
+                continue
+            cands.sort(key=lambda p: (0 if top_dir(p) == top_dir(path) else 1,
+                                      -depth(p), -os.path.getmtime(p)))
+            src = cands[0]
+            if same_file(src, path):
+                continue
+            log("  refresh copy: %s <- %s" % (path, os.path.relpath(src, site_packages)))
+            if not dry_run:
+                shutil.copy2(src, path)
+            refreshed.append(path)
+    return refreshed
 
 
 # ----------------------------------------------------------------------

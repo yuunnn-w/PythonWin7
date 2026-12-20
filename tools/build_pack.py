@@ -304,6 +304,11 @@ VENV_REDIRECTORS = (
     ("venvlaunchert.exe", "PyKexLdr.exe"),
     ("venvwlauncher.exe", "PyKexLdrW.exe"),
     ("venvwlaunchert.exe", "PyKexLdrW.exe"),
+    # NOTE: 3.12 and older are NOT replaced.  Their stub is
+    # Lib/venv/scripts/nt/python.exe; swapping it for PyKexLdr makes ensurepip
+    # fail inside the new venv (measured 2026-12-20: pip's vendored platformdirs
+    # dies in get_win_folder_from_registry while the official stub is fine), so
+    # the 1 MB stack of that stub stays for now.
 )
 
 
@@ -796,6 +801,14 @@ def main(argv=None):
             if gone:
                 gate.save_manifest(man, sp)
                 print("   pruned %d stale manifest entries" % len(gone))
+            # A copy this pipeline made during an earlier pack run is not part
+            # of any wheel, so upgrading a package leaves the previous version's
+            # DLL next to the .pyd that imports it -- and that is the one the
+            # loader picks up.  Put the current file back before gating.
+            copied = fixers.refresh_copied_dlls(sp, log=log)
+            if copied:
+                print("   refreshed %d vendored copy/copies from an earlier pack run"
+                      % len(copied))
             for libs in fixers.find_vendored_libs(sp):
                 for dll, dirs in fixers.flatten_vendored(sp, libs, log=log):
                     for d in dirs:

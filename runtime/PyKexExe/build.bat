@@ -15,8 +15,13 @@ if not exist "%VCVARS%" (
 call "%VCVARS%" >nul
 if errorlevel 1 exit /b 1
 
+rem /STACK:3000000 -- the PE stack reserve must match what official python.exe
+rem declares (2,000,000 bytes on CPython 3.12, 3,000,000 on 3.15).  The MSVC
+rem default is 1 MB, and CPython decides "is there room for another C frame?"
+rem from the stack limits: with 1 MB the deep-recursion tests (test_call
+rem test_super_deep, test_descr, test_isinstance) die with STATUS_STACK_OVERFLOW.
 set CFLAGS=/nologo /O1 /GS- /W3 /D_UNICODE /DUNICODE /DWIN32_LEAN_AND_MEAN
-set LFLAGS=/nologo /NODEFAULTLIB /MACHINE:X64 kernel32.lib
+set LFLAGS=/nologo /NODEFAULTLIB /MACHINE:X64 kernel32.lib /STACK:3000000
 
 echo --- building PyKexExe.exe ^(console^) ---
 cl %CFLAGS% PyKexExe.c /FePyKexExe.exe /link %LFLAGS% /SUBSYSTEM:CONSOLE /ENTRY:PykexEntryPoint || goto :fail

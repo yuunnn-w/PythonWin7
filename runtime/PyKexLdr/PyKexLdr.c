@@ -42,12 +42,14 @@
 // user typed, which is what getpath.py uses for sys.executable and venv
 // detection.
 //
-// Hermetic-tree policy: before the interpreter starts, the launcher strips
-// PYTHONHOME/PYTHONPATH/PYTHONSTARTUP from its environment and sets
-// PYTHONNOUSERSITE=1, so a host-level Python/Anaconda configuration can never
-// hijack the payload's stdlib or site-packages resolution.  The in-process
-// half (PATH and sys.path sanitizing, conda/venv marker scrub) lives in the
-// tree's sitecustomize.py.
+// Hermetic-tree policy (opt-in, PYW7_HERMETIC=1): before the interpreter
+// starts, the launcher strips PYTHONHOME/PYTHONPATH/PYTHONSTARTUP from its
+// environment and sets PYTHONNOUSERSITE=1, so a host-level Python/Anaconda
+// configuration cannot hijack the payload's stdlib or site-packages
+// resolution.  Off by default, so the caller's own Python configuration is
+// honored.  The always-on half is in-process: the tree's sitecustomize.py
+// scrubs foreign interpreter directories out of PATH and foreign installation
+// paths out of sys.path.
 //
 // Failure policy: if KexDll/PyKexBoot are missing the interpreter still runs
 // (the static file layer does not depend on the runtime layer); only a missing
@@ -307,18 +309,20 @@ static DWORD PykexMain(void)
         return 9009;
     }
 
-    // Hermetic-tree policy, boot-time half: a host-level PYTHONHOME or
-    // PYTHONPATH (left behind by another Python / an Anaconda install) would
-    // hijack the payload's stdlib and site-packages resolution BEFORE any
-    // Python-side guard could run, so clear them here where the environment
-    // block is still ours to fix.  PYTHONNOUSERSITE keeps the per-user site
-    // (%APPDATA%\Python, shared across installs of the same version) out of
-    // sys.path for the whole process tree.  sitecustomize finishes the
-    // in-process half (PATH + sys.path + conda/venv marker scrub).
-    SetEnvironmentVariableW(L"PYTHONHOME", NULL);
-    SetEnvironmentVariableW(L"PYTHONPATH", NULL);
-    SetEnvironmentVariableW(L"PYTHONSTARTUP", NULL);
-    SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
+    // Hermetic-tree policy, boot-time half -- opt-in with PYW7_HERMETIC=1.
+    // A host-level PYTHONHOME/PYTHONPATH (another Python or an Anaconda
+    // install) would hijack the payload's stdlib and site-packages resolution
+    // BEFORE any Python-side guard could run.  By default these variables are
+    // left alone: they belong to the caller, and the contamination they used
+    // to cause is handled in-process by sitecustomize's foreign-sys.path
+    // scrub.  PYTHONNOUSERSITE is sitecustomize's business too; it is only
+    // forced here in hermetic mode.
+    if (PykexHermeticRequested()) {
+        SetEnvironmentVariableW(L"PYTHONHOME", NULL);
+        SetEnvironmentVariableW(L"PYTHONPATH", NULL);
+        SetEnvironmentVariableW(L"PYTHONSTARTUP", NULL);
+        SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
+    }
 
     // payload paths live next to the interpreter DLL
     PykexStrCpyW(kexDll, payloadDir);

@@ -126,6 +126,19 @@ static BOOL PykexFileExists(const WCHAR *path)
     return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
 }
 
+// PYW7_HERMETIC=1 asks the launcher to strip the caller's PYTHONHOME /
+// PYTHONPATH / PYTHONSTARTUP before the interpreter boots.  Off by default:
+// those variables belong to the caller (CPython's own semantics, and the
+// CPython test suite relies on them), and the machine-level contamination
+// this guards against is handled by the sys.path/PATH scrub in sitecustomize.
+static BOOL PykexHermeticRequested(void)
+{
+    WCHAR value[8];
+    DWORD n = GetEnvironmentVariableW(L"PYW7_HERMETIC", value,
+                                      (DWORD)(sizeof(value) / sizeof(value[0])));
+    return n > 0 && n < (DWORD)(sizeof(value) / sizeof(value[0])) && value[0] == L'1';
+}
+
 // one-line diagnostic to stderr (stderr handle is absent in a GUI process;
 // then this is a no-op, which is what the launchers want)
 static void PykexLog(const char *msg)

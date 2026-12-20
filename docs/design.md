@@ -140,16 +140,37 @@ donor 技术救不了"目标 OS 上根本没有这个文件"的 DLL 名（例如
 
 目标：树所在机器即便装了其他 Python / Anaconda，本树的解释器、shim、`which()` 分发、子进程都互不干扰。两道闸门：
 
-1. **启动期（C：PyKexLdr / PyKexExe）**：`CreateProcess` 前 `SetEnvironmentVariableW` 清除 `PYTHONHOME`/`PYTHONPATH`/`PYTHONSTARTUP` 并置 `PYTHONNOUSERSITE=1`。这些变量在解释器初始化早期（getpath 阶段）就被消费，任何进程内 Python 代码都来不及拦截——只能在这一层做。命令行保持逐字转发（argv[0] 承载 venv 检测），不动命令行只动环境块。
+1. **启动期（C：PyKexLdr / PyKexExe，仅 `PYW7_HERMETIC=1`）**：清除 `PYTHONHOME`/`PYTHONPATH`/`PYTHONSTARTUP` 并置 `PYTHONNOUSERSITE=1`。这些变量在解释器初始化早期（getpath 阶段）就被消费，只有 C 层来得及；但默认不清——它们是调用者的配置（CPython 语义 + CPython 自带测试依赖），而且真正的污染源（外来安装的路径）由下一层的 sys.path/PATH 清洗精确剔除。2026-12-20 的真机验收报告（W7-03）指出无条件清除会破坏 `PYTHONPATH` 导入、`PYTHONSTARTUP` 脚本和大量 `test_cmd_line`/`test_site` 用例，故改为 opt-in。命令行保持逐字转发（argv[0] 承载 venv 检测）。
 2. **进程内（`Lib/sitecustomize.py`，每次启动）**：
    - **PATH 消毒**：剔除"外来解释器目录"——含 `python.exe`/`pythonw.exe` 的目录、其父目录含 python.exe 的 `Scripts` 目录、路径含 `conda`/`\envs\` 的目录；白名单是本树（`base_prefix`/`prefix`/`exec_prefix` 及其 Scripts）与 `%LOCALAPPDATA%\Microsoft\WindowsApps`（应用别名目录，非解释器）。随后把本树根/Scripts 提到最前。效果：`shutil.which()`、jupyter_core 的子命令分发、`CreateProcess` 搜索、DLL 搜索路径都不再会命中外来安装；
    - **sys.path 清洗**：剔除落在外来安装内的条目（宿主 PYTHONPATH 漏入的 `<外来根>`、`<外来根>\Lib[\site-packages]`）；脚本目录与普通代码目录不动；
    - **user site 关闭**：`%APPDATA%\Python\PythonXY\site-packages` 是同版本所有安装共享的，从 sys.path 剔除并置 `site.ENABLE_USER_SITE=False`（`PYTHONNOUSERSITE=0` 可显式恢复）；
    - **身份变量清除**：`VIRTUAL_ENV`/`CONDA_*` 从环境删除，子进程不再继承其他环境的激活身份。
 
-逃生门：`PYW7ISOLATE=0` 关闭进程内一半；启动期清除不可关（启动完整性保底）。要让自定义目录进 sys.path，用 `.pth` 文件而不是 PYTHONPATH。验收：`tests/test_isolation.py`（I1–I7，伪造外来 Anaconda + 敌意 PYTHONHOME/PYTHONPATH 全链路断言）。
+逃生门：`PYW7ISOLATE=0` 关闭进程内清洗；`PYW7_HERMETIC=1` 打开启动期清除（默认关，调用者的 PYTHON* 配置原样透传）。验收：`tests/test_isolation.py`（I1–I7b，伪造外来 Anaconda + 敌意 PYTHONHOME/PYTHONPATH 全链路断言）。
 
 已知边界：直接双击运行负载 exe（`python3XX.exe`，绕过启动器）时启动期闸门不生效，仅靠 sitecustomize 的进程内一半（PYTHONHOME 劫持无法在此路径下防御）——分发文档始终引导用 `python.exe` 入口。
+
+## 6c. 启动器的 PE 栈保留（必须不小于官方 python.exe）
+
+官方 `python312.exe` 的 `SizeOfStackReserve` 是 2,000,000 字节，`python315.exe` 是
+3,000,000；MSVC 的默认值是 1,048,576。启动器（`PyKexLdr.exe` / `PyKexLdrW.exe` /
+`PyKexExe.exe`）是**进程入口**，它的 PE 头决定整个进程的栈保留，所以三个 build.bat
+链接时都带 `/STACK:3000000`（取两版官方值的大者）。
+
+为什么在意：CPython 的 C 递归保护不是拍脑袋的常数，而是从
+`GetCurrentThreadStackLimits` 返回的栈范围算出 `c_stack_soft_limit`；栈保留只有 1 MB 时
+深层 C 递归（`test_call.TestRecursion.test_super_deep`、`test_descr`、`test_isinstance`，
+以及 3.15 的 `test_threadstate_set_stack_protection`）会在保护触发前撞到保留区末尾，
+于是 `STATUS_STACK_OVERFLOW`（0xC00000FD）或 CRT 断言。2026-12-20 的 Win7 真机验收报告
+（W7-01/W7-02）就是这一条；在 Win11 上用 0.2.0 的 3.12 树同样能复现，换成 3 MB 启动器后
+三项测试全部通过。**改动 build.bat 的栈设置后必须重编并重跑 build_pack**（启动器副本
+会被复制进树的 `python.exe` / `pythonw.exe`）。
+
+3.12 及更早的 venv 桩（`Lib/venv/scripts/nt/python.exe`，venv 会把它复制进每个新
+venv）仍是官方的 1 MB 版本：2026-12-20 实测把它换成我们的启动器会让新 venv 的
+`ensurepip` 失败（pip 的 platformdirs 在注册表查询处抛 FileNotFoundError，官方桩不会），
+所以暂时保留官方桩。
 
 ## 7. 明确不支持的项
 

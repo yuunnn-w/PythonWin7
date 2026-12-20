@@ -26,10 +26,12 @@
 //      prefix -- of any size -- is simply skipped);
 //   4. waits for the child and forwards its exit code.
 //
-// It also enforces the tree's hermetic policy before the launch: host-level
-// PYTHONHOME/PYTHONPATH/PYTHONSTARTUP are removed and PYTHONNOUSERSITE=1 is
-// set, so a foreign Python on the machine (e.g. Anaconda) can never steer
-// stdlib/site-packages resolution of the tree's interpreter.
+// It also enforces the tree's hermetic policy before the launch, on request
+// only (PYW7_HERMETIC=1): host-level PYTHONHOME/PYTHONPATH/PYTHONSTARTUP are
+// removed and PYTHONNOUSERSITE=1 is set, so a foreign Python on the machine
+// (e.g. Anaconda) cannot steer stdlib/site-packages resolution of the tree's
+// interpreter.  By default the caller's environment is forwarded intact; the
+// interpreter's sitecustomize keeps the tree isolated in-process.
 //
 // Because the interpreter is found relative to the shim's own location, the
 // packed tree works from ANY directory with ZERO commands after unpacking.
@@ -208,15 +210,17 @@ static DWORD PykexMain(void)
         return 9009;
     }
 
-    // Hermetic-tree policy: never let a host-level PYTHONHOME/PYTHONPATH
-    // (e.g. from another Python or Anaconda on the machine) steer the
-    // interpreter we are about to launch, and keep the shared per-user
-    // site-packages out of its sys.path.  The interpreter's sitecustomize
-    // completes the isolation in-process (PATH/sys.path/conda markers).
-    SetEnvironmentVariableW(L"PYTHONHOME", NULL);
-    SetEnvironmentVariableW(L"PYTHONPATH", NULL);
-    SetEnvironmentVariableW(L"PYTHONSTARTUP", NULL);
-    SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
+    // Hermetic-tree policy (opt-in, PYW7_HERMETIC=1): only when asked do we
+    // stop a host-level PYTHONHOME/PYTHONPATH (another Python or Anaconda on
+    // the machine) from steering the interpreter we are about to launch.  By
+    // default the caller's Python configuration is forwarded untouched; the
+    // interpreter's sitecustomize keeps the tree isolated in-process.
+    if (PykexHermeticRequested()) {
+        SetEnvironmentVariableW(L"PYTHONHOME", NULL);
+        SetEnvironmentVariableW(L"PYTHONPATH", NULL);
+        SetEnvironmentVariableW(L"PYTHONSTARTUP", NULL);
+        SetEnvironmentVariableW(L"PYTHONNOUSERSITE", L"1");
+    }
 
     PykexReadMarkerArgs(selfPath, args, 512);
     rest = PykexStripArgv0(GetCommandLineW());
