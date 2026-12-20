@@ -465,7 +465,8 @@ def patch_core_dlls(tree, stems, iat_fallback_target, kx_index, baseline,
                 continue
             if low in baseline:
                 for fn in sorted(set(funcs)):
-                    tgt = fixers.find_kx_target(src_dll, fn, kx_index)
+                    tgt = (fixers.find_own_impl(fn)
+                           or fixers.find_kx_target(src_dll, fn, kx_index))
                     if not tgt and iat_fallback_target:
                         tgt = iat_fallback_target
                     if not tgt:
@@ -567,6 +568,99 @@ def _yarn_config(*_pyw7_args, **_pyw7_kw):
     finally:
         _pyw7_restore_error_mode(_pyw7_em)
 '''
+
+
+
+def disable_original_entries(tree, actions, dry_run, log):
+    """Rename the untouched CPython entry exes (python3XX.exe / pythonw3XX.exe)
+    to *.pyw7orig.  They bypass the launcher, so on Windows 7 they run without
+    the runtime layer's initialisation and crash with 0xC0000005 (acceptance
+    report W7-08).  They stay in the tree root next to python3XX.dll so the
+    acceptance suite's diagnostic "real entry" still resolves its DLLs, but
+    there is no python*.exe name left for anyone to launch by mistake."""
+    for fn in sorted(os.listdir(tree)):
+        low = fn.lower()
+        if not re.match(r"^pythonw?3\d+t?\.exe$", low):
+            continue
+        src = os.path.join(tree, fn)
+        if not os.path.isfile(src) or is_launcher_installed(src):
+            continue
+        dst = src + ".pyw7orig"
+        if os.path.exists(dst):
+            if not dry_run:
+                os.remove(src)
+            continue
+        if not dry_run:
+            os.replace(src, dst)
+        actions.append({"action": "rename", "from": fn, "to": fn + ".pyw7orig"})
+        log("  original entry disabled: %s -> %s.pyw7orig" % (fn, fn))
+
+
+# Files that a wheel ships but that cannot run on bare Windows 7 at all.  The
+# gate rejects them (they need DLLs Win7 has no implementation for); leaving
+# the file in place would keep every later scan/report at "rejected=1", so the
+# pack removes it and says why.
+PRUNE_UNUSABLE = [
+    ("cmake/data/bin/cmake-gui.exe",
+     "needs icuuc.dll / UCNV_* (Windows 10+ ICU); cmake.exe CLI is unaffected"),
+]
+
+
+def prune_unusable(tree, sp, actions, dry_run, log):
+    man = None
+    for rel, why in PRUNE_UNUSABLE:
+        path = os.path.join(sp, rel.replace("/", os.sep))
+        if not os.path.isfile(path):
+            continue
+        if not dry_run:
+            os.remove(path)
+        actions.append({"action": "prune", "file": rel, "reason": why})
+        log("  pruned %s (%s)" % (rel, why))
+        if man is None:
+            man = gate.load_manifest(sp)
+        if rel in man.get("files", {}):
+            del man["files"][rel]
+            if not dry_run:
+                gate.save_manifest(man, sp)
+
+
+def patch_idle_hidpi(tree, actions, dry_run, log):
+    """idlelib's HiDPI test calls shcore!GetProcessDpiAwareness directly.
+    Windows 7 has no shcore.dll (Windows 8.1+), so the test fails there even
+    though IDLE itself already degrades gracefully (fix_win_hidpi wraps the same
+    call in try/except OSError).  Make the test skip when shcore is absent
+    (acceptance report W7-07)."""
+    path = os.path.join(tree, "Lib", "idlelib", "idle_test", "test_util.py")
+    if not os.path.isfile(path):
+        return
+    src = open(path, encoding="utf-8").read()
+    marker = "PythonWin7: shcore is Windows 8.1+"
+    if marker in src:
+        return
+    old = """        util.fix_win_hidpi()
+        awareness = ctypes.c_int()
+        ctypes.OleDLL('shcore').GetProcessDpiAwareness(
+                None, ctypes.byref(awareness))
+"""
+    new = """        util.fix_win_hidpi()
+        awareness = ctypes.c_int()
+        # PythonWin7: shcore is Windows 8.1+; skip the check on Win7
+        try:
+            ctypes.OleDLL('shcore')
+        except OSError:
+            self.skipTest('shcore.dll is not available on this Windows')
+        ctypes.OleDLL('shcore').GetProcessDpiAwareness(
+                None, ctypes.byref(awareness))
+"""
+    if old not in src:
+        log("  idlelib test_util.py: pattern not found; skipped")
+        return
+    if not dry_run:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(src.replace(old, new, 1))
+        actions.append({"action": "site-patch",
+                        "file": os.path.relpath(path, tree)})
+    log("  idlelib HiDPI test now skips when shcore.dll is missing")
 
 
 def patch_jupyterlab_probe(tree, actions, dry_run, log):
@@ -730,7 +824,7 @@ def main(argv=None):
         shim = os.path.join(RUNTIME, "PyKexShim", "PyKexShim.dll")
         if not os.path.isfile(shim):
             print("!! PyKexShim.dll missing -- build it first with "
-                  "runtime\\PyKexShim\\build.bat")
+                  "runtime/PyKexShim/build.bat")
             return 2
         copy_set(["PyKexShim.dll"], os.path.dirname(shim), tree, actions,
                  args.dry_run, log)
@@ -742,6 +836,17 @@ def main(argv=None):
         copy_set(["KexDll.dll"], KEX_CORE64, tree, actions, args.dry_run, log)
         copy_set(KX_FILES, KEX_KEX64, tree, actions, args.dry_run, log)
         kx_index = fixers.build_kx_index(KEX_KEX64)
+        # PyKexShim.dll is our own code and is needed in this mode too: the
+        # functions in fixers.OWN_IMPL_FUNCS are redirected to it instead of
+        # to the Kx stubs (VxKex's Pss* return ERROR_NOT_SUPPORTED, which broke
+        # CPython 3.12's os.getppid on Win7 -- report W7-05).
+        shim = os.path.join(RUNTIME, "PyKexShim", "PyKexShim.dll")
+        if not os.path.isfile(shim):
+            print("!! PyKexShim.dll missing -- build it first with "
+                  "runtime/PyKexShim/build.bat")
+            return 2
+        copy_set(["PyKexShim.dll"], os.path.dirname(shim), tree, actions,
+                 args.dry_run, log)
 
     msvcp_dir = args.msvcp_dir or find_msvcp_dir()
     if not msvcp_dir:
@@ -823,6 +928,7 @@ def main(argv=None):
             print("   gate: ok=%d fixed=%d rejected=%d error=%d" % tuple(
                 len(rep.get(k, [])) for k in ("ok", "fixed", "rejected",
                                               "error")))
+            prune_unusable(tree, sp, actions, args.dry_run, log)
 
     if args.no_launcher or args.no_vxkex:
         if args.no_vxkex and not args.no_launcher:
@@ -837,6 +943,7 @@ def main(argv=None):
         else:
             install_launchers(tree, entries, actions, args.dry_run, log)
         replace_venv_redirectors(tree, actions, args.dry_run, log)
+        disable_original_entries(tree, actions, args.dry_run, log)
 
     print("== 8. relocatable Scripts shims (PyKexExe) + relocation stamp")
     exe_stub_dir = os.path.join(RUNTIME, "PyKexExe")
@@ -852,6 +959,7 @@ def main(argv=None):
 
     print("== 9. jupyterlab node-probe popup patch (site-patch)")
     patch_jupyterlab_probe(tree, actions, args.dry_run, log)
+    patch_idle_hidpi(tree, actions, args.dry_run, log)
 
     print("== 10. write manifest + final rescan")
     if not args.dry_run:

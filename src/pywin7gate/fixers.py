@@ -236,6 +236,22 @@ def provision_exe_dir(exe_dir, pack_files, dry_run=False, log=print):
 # Kx redirect decision
 # ----------------------------------------------------------------------
 
+# Functions this project implements itself, in runtime/PyKexShim/PyKexShim.dll.
+# They are checked BEFORE the Kx*.dll lookup: VxKex's versions are stubs that
+# return ERROR_NOT_SUPPORTED, and CPython 3.12's os.getppid() needs them
+# (KERNEL32!PssCaptureSnapshot / PssQuerySnapshot / PssFreeSnapshot, Win8.1+).
+OWN_IMPL_FUNCS = {
+    "psscapturesnapshot": "pykexshim.dll",
+    "pssquerysnapshot": "pykexshim.dll",
+    "pssfreesnapshot": "pykexshim.dll",
+}
+
+
+def find_own_impl(func_name):
+    """Target DLL for a function we implement ourselves, or None."""
+    return OWN_IMPL_FUNCS.get(func_name.lower())
+
+
 def find_kx_target(missing_dll, missing_func, kx_index):
     """kx_index: {dll_name(lower): set(export lower)} built from the tree's
     Kx*.dll files.  Returns the Kx dll name that exports missing_func, or

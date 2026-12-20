@@ -378,6 +378,16 @@ def _classify(ctx, path, missing, runtime_cover):
                 continue
             # otherwise: Kx redirect per function
             for fn in sorted(funcs):
+                own = fixers.find_own_impl(fn)
+                if own:
+                    # our own implementation always wins over the Kx stub, and
+                    # it is patched statically even in runtime-cover mode: the
+                    # load-time rewrite is DLL-name based and would land on the
+                    # Kx stub again
+                    redirects.append((dll, fn, own))
+                    covers.append({"kind": "redirect-static", "dll": dll,
+                                   "target": own, "funcs": [fn]})
+                    continue
                 tgt = fixers.find_kx_target(dll, fn, ctx.kx_index)
                 if tgt:
                     if runtime_cover:

@@ -117,6 +117,12 @@ def real_interpreter(tree):
     for cand in sorted(fn for fn in names
                        if re.match(r"^python3\d+t?\.exe$", fn.lower())):
         return os.path.join(tree, cand)
+    # 0.2.1+: build_pack renames the untouched CPython entries to *.pyw7orig
+    # (running them directly crashes the Kx DLLs on Windows 7 -- report W7-08);
+    # they stay next to python3XX.dll, so they still work as a diagnostic entry
+    for cand in sorted(fn for fn in names
+                       if re.match(r"^python3\d+t?\.exe\.pyw7orig$", fn.lower())):
+        return os.path.join(tree, cand)
     return None
 
 
@@ -690,9 +696,9 @@ def main(argv=None):
     ap.add_argument("--python", default=None,
                     help="interpreter to test (default: every entry the tree "
                          "offers)")
-    ap.add_argument("--entries", default="stub,real",
+    ap.add_argument("--entries", default="stub",
                     help="which tree entries to drive the process-model groups "
-                         "with: stub, real, or both (default stub,real)")
+                         "with: stub, real, or both (default stub; real = the *.exe.pyw7orig diagnostic entry)")
     ap.add_argument("--skip-static", action="store_true")
     ap.add_argument("--groups", default="G0,G1,G2,G3,G4,G5,S")
     ap.add_argument("--report", default=None,

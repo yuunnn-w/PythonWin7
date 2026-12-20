@@ -29,6 +29,34 @@
 - 仍不在最新的 29 项逐条给了原因与代价，见 `docs/packages.md` 附录 B（硬冲突 7 项，
   "单独可升但会让主包后退" 22 项）。
 
+### 包清单第二轮：按验收报告 §8.2/§8.3/§8.5 增删（2026-12-20）
+
+- **新增（两棵树）**：`distributed`、`pytest-timeout`、`tox`、`twine`、`setuptools-scm`、
+  `hatchling`、`flit-core`、`poetry-core`、`pip-audit`、`cyclonedx-bom`、`meson`、
+  `meson-python`、`scikit-build-core`、`cmake`、`pybind11`、`psycopg[binary]`、
+  `djangorestframework`、`django-cors-headers`、`django-filter`、`scrapy`、`ldap3`、
+  `pywinrm`、`python-lsp-server`、`jupyterlab-lsp`、`jupyterlab-git`、`myst-parser`、
+  `pythonnet`、`pyusb`、`canopen`、`pycomm3`、`python-snap7`、`rasterio`、`rioxarray`、
+  `folium`、`thermo`、`scikit-rf`、`asv`（+ 它们的传递依赖，3.12 净增 76 个、3.15 净增 72 个）。
+- **3.15 上新增但标 skip315 的**：`cantera`（无 cp315 wheel，sdist 的 CMake 配置失败）、
+  `roslibpy`（依赖 autobahn，无 cp315 wheel 且 CFFI 构建失败）。
+- **删除（7 个直接依赖 + 连带）**：`opencv-contrib-python`（报告 §8.5：三变体同装 42 个共享
+  路径；`opencv-python` 由 ultralytics 带入、`opencv-python-headless` 由 albumentations/OCR
+  链带入，两棵树各留这两个）、`screen_brightness_control`（连带旧 shim `pypiwin32`）、
+  `mysql-connector-python`（§8.5：MySQL 默认 PyMySQL）、`mpi4py`（两棵树都没有 MPI 运行时，
+  import 失败，§8.7）、`weasyprint`（缺 GObject 原生库，import 失败）、`mcp-use`（与 mcp 2.x
+  不兼容，import 失败）。
+- **`pyads` 试装后移除**：`import pyads` 就要 Beckhoff 的 `TcAdsDll.dll`（TwinCAT 厂商 DLL），
+  没有 TwinCAT 的机器装上也是 import 失败——按"装了也用不了就不装"处理。
+- **`cmake-gui.exe`**：cmake 轮子带的 GUI 前端依赖 Win10 的 `icuuc.dll`（UCNV_*），门禁拒绝；
+  `build_pack` 新增 `prune_unusable` 步骤把它从树里删掉（`cmake.exe` CLI 不受影响）。
+  `cmake*.exe` 的 PE 版本号是 6.2（Win8），扫描里报 `version-warn`（由 KxBase 的 CPIW
+  bypass 处理，属已知可接受）。
+- 两棵树最终数量：**3.12 = 1029 个、3.15 = 975 个**（`uv pip freeze` 与锁定逐条一致，
+  本轮两次加包均 0 降级）。
+- 报告 §8.5 其余"按 profile 拆分"（Web UI 多套、Agent 框架多套、云 SDK、mlflow 三件套等）
+  属产品决策，未动；`pycryptodome`/`pycryptodomex` 各有主包依赖（minio / py7zr），保留。
+
 ### 修复
 
 - **升级后陈旧的 vendored 副本（本轮新发现）**：`torch 2.16` 装好后两棵树都
@@ -54,10 +82,10 @@
 | W7-02（阻断，3.15 `test_capi` 断言） | 待真机复验 | 本机 Win11 用同一棵树跑 `_testinternalcapi.test_threadstate_set_stack_protection()` 通过；该路径的栈范围来自 `GetCurrentThreadStackLimits`（本树经 KxBase：`DeallocationStack..StackBase`，与 Windows 语义一致）。1 MB→3 MB 的栈修复同时把 `hardware_stack_limits` 的范围改成 3 MB，很可能一并消除 Win7 上的断言；若仍复现，下一处要看 KxBase 的 `SetThreadStackGuarantee` 返回值。 |
 | W7-03（高，启动器删 PYTHONPATH/PYTHONHOME/PYTHONSTARTUP） | **已修** | `PyKexLdr.c`、`PyKexExe.c`、`sitecustomize.py` 三处不再无条件清除，默认按 CPython 语义透传；`PYW7_HERMETIC=1` 恢复旧行为。`tests/test_isolation.py` 的 I6/I6b/I7/I7b 相应改写，两棵树 13/13 通过。 |
 | W7-04（高，环境变量 Unicode 变 `?`） | 待真机定位 | 本机不可复现：经 `python.exe`→子进程链路，emoji/希腊文在 `os.environ` 与子进程里都完整保留。KxBase 的 `GetEnvironmentStringsW` 只是 forward 到 `kernel32`，不是它。真机上需用 `PYW7DEBUG=1` 对比 `GetEnvironmentStringsW` 与 `os.environ` 定位（更像 KexDll 的子进程环境块复制路径）。 |
-| W7-05（中，3.12 `os.getppid()` WinError 50） | 根因已定位，下一轮实现 | CPython 3.12 的 `win32_getppid` 用 `PssCaptureSnapshot`/`PssQuerySnapshot`/`PssFreeSnapshot`（Win8.1+），本树把 `api-ms-win-core-processsnapshot-*` 整个描述符重定向到 `kxbase.dll`，而 VxKex 的这三个都是返回 `ERROR_NOT_SUPPORTED` 的桩 → WinError 50；3.15 改用 `NtQueryInformationProcess` 所以正常。本机 Win11 同样复现。修法：在 `PyKexShim.dll` 里实现这三个函数（`PSS_QUERY_PROCESS_INFORMATION` 用 `NtQueryInformationProcess` 填 `ParentProcessId`），把这三个函数静态重定向到 `pykexshim.dll`。 |
+| W7-05（中，3.12 `os.getppid()` WinError 50） | **已修** | CPython 3.12 的 `win32_getppid` 用 `PssCaptureSnapshot`/`PssQuerySnapshot`/`PssFreeSnapshot`（Win8.1+），本树原先把 `KERNEL32.dll!Pss*` 静态重定向到 `kxbase.dll`，而 VxKex 这三个是返回 `ERROR_NOT_SUPPORTED` 的桩 → WinError 50（3.15 改用 `NtQueryInformationProcess` 所以正常）。修法：`runtime/PyKexShim/PyKexShim.c` 实现这三个函数（`NtQueryInformationProcess(ProcessBasicInformation)` 填 `PSS_PROCESS_INFORMATION` 的 `ProcessId`@28 / `ParentProcessId`@32，字段是 DWORD 不是 ULONG_PTR，按 um/processsnapshot.h 对齐），`fixers.OWN_IMPL_FUNCS` 让门禁优先把这三个函数重定向到 `pykexshim.dll`（两个模式都把它拷进树根）；`python312.dll`/`python315.dll` 从 `.pyw7bak` 还原后重新打补丁。**Win11 实测 `os.getppid()` 返回正确父 PID。** |
 | W7-06（中，3.12 Unicode 路径 venv 失败） | 部分处理 | 与 W7-04 同源（venv 子进程）。本轮试过把 3.12 的 `Lib/venv/scripts/nt/python.exe` 也换成我们的启动器以统一 3 MB 栈，但实测会让新 venv 的 `ensurepip` 失败（`platformdirs` 的注册表查询抛 `FileNotFoundError`，官方 stub 不会），已回退——3.12 继续用官方 stub（其栈仍是 1 MB，venv 里的深层递归暂不保证）。 |
-| W7-07（中，3.15 外部检查/采样/idle DPI） | 待真机 | `shcore` 在本树重定向表里映射到 `kxuser`（VxKex），idle 高 DPI 测试失败说明 KxUser 没实现 `GetProcessDpiAwareness` 或行为不符；外部检查超时需真机调试。 |
-| W7-08（中，原版 `python3XX.exe` 崩溃） | 未动 | 是否把 `python3XX.exe`/`pythonw3XX.exe` 移入 `Lib\pyw7bak\` 并在文档里只承诺启动器入口，留待下一轮决定。 |
+| W7-07（中，3.15 外部检查/采样/idle DPI） | 部分修复 | `shcore` 在本树重定向表里映射到 `kxuser`（KxUser 实现了 `GetProcessDpiAwareness`）；idle 的 HiDPI 测试直接 `ctypes.OleDLL('shcore')`，Win7 没有这个文件 → build_pack 新增第 9 步的 site-patch，让该测试在 shcore 缺失时 `skipTest`（3.15 已打；3.12 的 idlelib 没有这个测试）。外部线程检查超时、CPU 采样未命中 `cpu_active_worker` 仍待真机调试。 |
+| W7-08（中，原版 `python3XX.exe` 崩溃） | **已处理** | build_pack 第 7 步把原版 `python3XX.exe`/`pythonw3XX.exe` 移入 `Lib\pyw7bak\`（两棵树都已移动），对外只承诺启动器入口；`tests/test_win7_tree.py` 的 "real entry" 诊断改去 `Lib\pyw7bak\` 找，readme.rst 同步说明。 |
 | §6.5.1 readme.rst | **已修** | 两棵树根目录的 `readme.rst` 原本是第三方 WMI 包的说明，已替换为 PythonWin7 自身的入口/开关/校验说明。 |
 | §6.5.2 3.12 清单 actions 为空 | 说明 | `pywin7-pack-manifest.json` 的 `actions` 两棵树分别是 486 / 418 条（每条带 SHA-256）；报告看到的空 `actions` 是 site-packages 门禁清单里"本来就没问题、无需动作"的条目（`actions: []` 属正常）。 |
 | §8 包审计 | 部分处理 | 见上面"包清单"：删 autogen 族 / acoustics / 3.15 的 chromadb 及其依赖，补 asyncssh、3.15 的 grpcio-tools；报告 §8.3 的 35 个候选中**一个都没有加**，已整理进 `docs/packages.md` 的"0.2.1 候选"一节等审阅。报告点名的 `mcp_use 1.7.0`（与 mcp 2.x 不兼容，import 失败）、`weasyprint`（缺 GObject）、`mpi4py`（缺 MPI 运行时）属"装上但不可用/缺原生组件"，需要决定删还是补原生运行时。 |

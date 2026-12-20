@@ -721,10 +721,23 @@ onnxruntime）。3.12 树里它们都是最新版（0.1.10 / 2.3）。
 真正加入还要走：写进 `examples/requirements.txt` → 重生成两份锁定 → `uv pip install --exact`
 → `build_pack.py`（门禁 + 全树扫描）→ 两套套件，确认没有新的裸 Win7 缺口。
 
-## 0.2.1 候选：来自 2026-12-20 Win7 验收报告 §8.3（**未装，等审阅**）
+## 0.2.1 候选：来自 2026-12-20 Win7 验收报告 §8.3（**已按推荐处理**）
 
-报告按"内网 Agent 软件/科研/工程"的用途列了这些候选。本轮**一个都没有加进
-requirements.txt**（规则：新增包先汇报）。列在这里备查，审阅后再决定。
+报告按"内网 Agent 软件/科研/工程"的用途列了这些候选。0.2.1 按推荐逐个验证后处理：
+
+- **已收录**（两棵树都装，0 降级）：`distributed`、`pytest-timeout`、`tox`、`twine`、
+  `setuptools-scm`、`hatchling`、`flit-core`、`poetry-core`、`pip-audit`、`cyclonedx-bom`、
+  `meson`、`meson-python`、`scikit-build-core`、`cmake`、`pybind11`、`psycopg[binary]`、
+  `djangorestframework`、`django-cors-headers`、`django-filter`、`scrapy`、`ldap3`、
+  `pywinrm`、`python-lsp-server`、`jupyterlab-lsp`、`jupyterlab-git`、`myst-parser`、
+  `pythonnet`、`pyusb`、`canopen`、`pycomm3`、`python-snap7`、`rasterio`、`rioxarray`、
+  `folium`、`thermo`、`scikit-rf`、`asv`。
+- **3.15 标 `skip315`**：`cantera`（无 cp315 wheel，sdist 的 CMake 配置失败）、
+  `roslibpy`（依赖 autobahn，无 cp315 wheel 且 CFFI 构建失败）。
+- **试装后放弃**：`pyads`（`import pyads` 需要 Beckhoff 的 `TcAdsDll.dll`，没有 TwinCAT 的
+  机器上装了也用不了）。
+- **未收录**：`nox`（与 `tox` 二选一）、`pyright`（依赖 Node 运行时，报告要求先实测 Node）、
+  `fiona`（GeoPandas 2 已用 pyogrio，不重复）、`devpi-server`（应部署在受支持的 Linux 侧）。
 
 | 优先级 | 候选 | 说明 |
 |---|---|---|

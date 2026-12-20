@@ -117,6 +117,109 @@ __declspec(dllexport) BOOL WINAPI RemoveDllDirectory(PVOID Cookie)
     return TRUE;   // PATH entries intentionally left in place (fallback)
 }
 
+// ---------------------------------------------------------------------------
+// Process Snapshots API (Windows 8.1+): PssCaptureSnapshot / PssQuerySnapshot
+// / PssFreeSnapshot.  CPython 3.12's os.getppid() on Windows calls them via
+// api-ms-win-core-processsnapshot; on Windows 7 that import is retargeted to
+// KxBase, whose versions are stubs returning ERROR_NOT_SUPPORTED -- which is
+// what shows up as OSError [WinError 50] from os.getppid().  CPython only asks
+// PSS_QUERY_PROCESS_INFORMATION for ParentProcessId (PSS_PROCESS_INFORMATION
+// shares its first six fields with PROCESS_BASIC_INFORMATION, so one
+// NtQueryInformationProcess fills UniqueProcessId / ParentProcessId in place).
+// CPython 3.15 uses NtQueryInformationProcess directly and never gets here.
+// ---------------------------------------------------------------------------
+
+/* Exactly PROCESS_BASIC_INFORMATION (48 bytes on x64) -- NtQueryInformationProcess
+   rejects any other length for ProcessBasicInformation with
+   STATUS_INFO_LENGTH_MISMATCH.  PSS_PROCESS_INFORMATION starts with the same six
+   fields, so the kernel fills the PSS layout's UniqueProcessId / ParentProcessId
+   in place. */
+typedef struct {
+    LONG ExitStatus;                /* 0x00 */
+    PVOID PebBaseAddress;           /* 0x08 */
+    ULONG_PTR AffinityMask;         /* 0x10 */
+    LONG BasePriority;              /* 0x18 */
+    ULONG_PTR UniqueProcessId;      /* 0x20 */
+    ULONG_PTR ParentProcessId;      /* 0x28 */
+} PYKEX_PSS_LIKE_PBI;
+
+typedef struct {
+    HANDLE Process;
+} PYKEX_PSS_SNAPSHOT;
+
+__declspec(dllexport) ULONG WINAPI PssCaptureSnapshot(
+    HANDLE ProcessHandle, DWORD CaptureFlags, DWORD ThreadContextFlags,
+    void **SnapshotHandle)
+{
+    PYKEX_PSS_SNAPSHOT *snap;
+    (void) CaptureFlags;
+    (void) ThreadContextFlags;
+    if (!SnapshotHandle)
+        return ERROR_INVALID_PARAMETER;
+    snap = (PYKEX_PSS_SNAPSHOT *) HeapAlloc(GetProcessHeap(), 0, sizeof(*snap));
+    if (!snap)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    snap->Process = ProcessHandle;
+    *SnapshotHandle = (void *) snap;
+    return ERROR_SUCCESS;
+}
+
+__declspec(dllexport) ULONG WINAPI PssQuerySnapshot(
+    void *SnapshotHandle, ULONG InformationClass, PVOID Buffer,
+    ULONG BufferLength)
+{
+    typedef LONG (WINAPI *PFN_NQIP)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+    PFN_NQIP query;
+    HMODULE ntdll;
+    PYKEX_PSS_LIKE_PBI local;
+    PYKEX_PSS_LIKE_PBI *out;
+    LONG status;
+    UCHAR *b;
+    unsigned i;
+
+    (void) SnapshotHandle;
+    if (InformationClass != 0 /* PSS_QUERY_PROCESS_INFORMATION */)
+        return ERROR_NOT_SUPPORTED;
+    if (!Buffer || BufferLength < sizeof(PYKEX_PSS_LIKE_PBI) ||
+        BufferLength > 65536)
+        return ERROR_INVALID_PARAMETER;
+
+    ntdll = GetModuleHandleW(L"ntdll.dll");
+    if (!ntdll)
+        return ERROR_NOT_SUPPORTED;
+    query = (PFN_NQIP) GetProcAddress(ntdll, "NtQueryInformationProcess");
+    if (!query)
+        return ERROR_NOT_SUPPORTED;
+
+    for (i = 0, b = (UCHAR *) &local; i < sizeof(local); i++)
+        b[i] = 0;
+    status = query(GetCurrentProcess(), 0 /* ProcessBasicInformation */,
+                   &local, sizeof(local), NULL);
+    if (status < 0)
+        return ERROR_NOT_SUPPORTED;
+
+    for (i = 0, b = (UCHAR *) Buffer; i < BufferLength; i++)
+        b[i] = 0;
+    /* PSS_PROCESS_INFORMATION as declared in um/processsnapshot.h (x64, natural
+       alignment): ExitStatus 0, PebBaseAddress 8, AffinityMask 16,
+       BasePriority 24, ProcessId (DWORD) 28, ParentProcessId (DWORD) 32,
+       Flags 36.  Note they are DWORDs, not ULONG_PTRs. */
+    *(DWORD *) ((UCHAR *) Buffer + 28) = (DWORD) GetProcessId(GetCurrentProcess());
+    *(DWORD *) ((UCHAR *) Buffer + 32) = (DWORD) local.ParentProcessId;
+    *(DWORD *) ((UCHAR *) Buffer + 36) = 0;
+    (void) out;
+    return ERROR_SUCCESS;
+}
+
+__declspec(dllexport) ULONG WINAPI PssFreeSnapshot(
+    HANDLE ProcessHandle, void *SnapshotHandle)
+{
+    (void) ProcessHandle;
+    if (SnapshotHandle)
+        HeapFree(GetProcessHeap(), 0, SnapshotHandle);
+    return ERROR_SUCCESS;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 {
     (void) hinst; (void) reason; (void) reserved;

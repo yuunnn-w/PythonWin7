@@ -19,7 +19,9 @@
 #   - torch 三件套在本文件里（见第六节）：PyPI 的 Windows wheel 就是 CPU 构建，
 #     不需要 PyTorch 的 CPU 专用索引，也不需要 +cpu 这种本地版本号
 #   - pythonocc-core 不在本文件（PyPI 无 wheel），走 conda-forge 环境复制方案
-#   - opencv 只装 opencv-contrib-python（它是 opencv-python 的超集，二者同装会文件冲突）
+#   - opencv 不直接写：opencv-python 由 ultralytics 带入、opencv-python-headless
+#     由 albumentations/OCR 链带入；0.2.1 起不再装 opencv-contrib-python
+#     （报告 §8.5：三变体同装 42 个共享路径，桌面场景有 opencv-python 就够）
 #
 # 安装命令（在联网/开发机执行，先按 docs/playbook.md 配好目录内 pip 隔离）：
 #   uv pip install --python <目标树>\python.exe -r lock_cp312.txt --exact
@@ -155,7 +157,7 @@ pypinyin
 fasttext-wheel  # skip315 无 cp315 wheel
 
 # ---------- 八、计算机视觉与 OCR ----------
-opencv-contrib-python
+# opencv-contrib-python —— 0.2.1 删（报告 §8.5；opencv-python 与 headless 由依赖带入）
 scikit-image
 pillow
 imageio
@@ -322,7 +324,8 @@ DrissionPage
 robotframework
 # rpaframework 不装：最新版 34.1.0 要求 pywin32<=311，挡住核心栈的 pywin32 312。
 # Robot Framework 本体（robotframework）保留。
-screen_brightness_control
+# screen_brightness_control（连带 pypiwin32）—— 0.2.1 删：报告 §8.5 指出它带进旧 shim
+# pypiwin32；pywin32 本体保留
 plyer
 
 # ---------- 十六、仪器控制与工业通信 ----------
@@ -334,7 +337,8 @@ python-can
 cantools
 asyncua
 nidaqmx
-mpi4py
+# mpi4py —— 0.2.1 删：两棵树都没有 MPI 运行时（impi.dll/msmpi.dll），真机 import 失败
+# （报告 §8.7）；集群任务改走 distributed / 远程 HPC 客户端
 
 # ---------- 十七、远程开发与 Jupyter ----------
 jupyterlab
@@ -373,7 +377,7 @@ pdf2docx
 pdf2image
 camelot-py
 ocrmypdf
-weasyprint
+# weasyprint —— 0.2.1 删：需要 GTK/GObject 原生库，全树 import 体检两棵树都失败
 pdfkit
 markdown
 mistune
@@ -412,7 +416,7 @@ openai-agents
 mcp
 fastmcp
 a2a-sdk
-mcp-use
+# mcp-use —— 0.2.1 删：1.7.0 与树里的 mcp 2.x 不兼容（RequestContext 被移走），import 失败
 # LLM 客户端
 openai
 anthropic
@@ -539,4 +543,54 @@ scikit-fuzzy
 pyshark
 html5lib
 azure-storage-blob
-mysql-connector-python
+# mysql-connector-python —— 0.2.1 删：报告 §8.5「MySQL 默认 PyMySQL，官方 Connector 按需」
+
+# ---------- 二十四、按 2026-12-20 真机验收报告 §8.2/§8.3 补齐（0.2.1） ----------
+# 报告"高"优先级：分布式调度、测试防挂起/矩阵、发布与构建后端、供应链、原生扩展构建
+distributed
+pytest-timeout
+tox
+twine
+setuptools-scm
+hatchling
+flit-core
+poetry-core
+pip-audit
+cyclonedx-bom
+meson
+meson-python
+scikit-build-core
+cmake
+pybind11
+psycopg[binary]  # PostgreSQL 新驱动（报告 §8.2：新项目用 psycopg 3，psycopg2-binary 留作旧项目）
+# 后端 / 采集 / 运维
+djangorestframework
+django-cors-headers
+django-filter
+scrapy
+ldap3
+pywinrm
+# 开发体验
+python-lsp-server
+jupyterlab-lsp
+jupyterlab-git
+myst-parser
+# 工业 / .NET / 仪器（原生运行时按需：.NET、LibUSB、厂商驱动）
+pythonnet
+pyusb
+canopen
+pycomm3
+python-snap7
+# pyads —— 0.2.1 不加：import 就要 Beckhoff 的 TcAdsDll.dll（TwinCAT 厂商 DLL），
+# 没有 TwinCAT 的机器上装了也 import 不了（本机实测 FileNotFoundError）
+# 地理空间（栅格与地图，现有 GeoPandas/Shapely/pyproj 的补充）
+rasterio
+rioxarray
+folium
+# 专业工程
+cantera  # skip315 无 cp315 wheel，sdist（SCons/MSVC）在本机构建失败
+thermo
+scikit-rf
+roslibpy  # skip315 依赖 autobahn（无 cp315 wheel，sdist 的 CFFI 构建在本机失败）
+# 性能回归
+asv

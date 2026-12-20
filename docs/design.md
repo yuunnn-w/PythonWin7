@@ -62,6 +62,15 @@ donor 技术救不了"目标 OS 上根本没有这个文件"的 DLL 名（例如
 
 默认引导重定向：`python3XX.dll[/t]` 的 `KERNEL32!AddDllDirectory`、`KERNEL32!RemoveDllDirectory` → `KxBase.dll`。`--no-vxkex` 时改指 `PyKexShim.dll`（自研 PATH 追加式模拟）。
 
+**自研实现优先（0.2.1 起）**：`fixers.OWN_IMPL_FUNCS` 里的函数一律先于 Kx*.dll 重定向到
+`PyKexShim.dll`（两个模式都会把它拷进树根）。目前是 `PssCaptureSnapshot` /
+`PssQuerySnapshot` / `PssFreeSnapshot`——CPython 3.12 的 `os.getppid()` 走这组 Win8.1+
+API，而 VxKex 的 KxBase 版本是返回 `ERROR_NOT_SUPPORTED` 的桩（Win7 上表现为
+`OSError [WinError 50]`，验收报告 W7-05）；我们的实现用
+`NtQueryInformationProcess(ProcessBasicInformation)` 填 `PSS_PROCESS_INFORMATION`
+（注意 `ProcessId`/`ParentProcessId` 是 DWORD，偏移 28/32，按 um/processsnapshot.h）。
+CPython 3.15 自己改用 `NtQueryInformationProcess`，但 python315.dll 仍导入这三个函数。
+
 ## 4. UCRT 私有部署
 
 - 文件来源：KB2999226（10.0.10240.16390，微软官方 Win7 目标构建），`tools/extract_kb2999226.py` 从 .msu 解出（expand.exe 两层 CAB，目标机不安装）。
