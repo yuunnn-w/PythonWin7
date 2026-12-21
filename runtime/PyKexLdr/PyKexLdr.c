@@ -304,7 +304,7 @@ static DWORD PykexMain(void)
     if (!PykexResolveDll(selfPath, wantT,
                          dllPath, MAX_PATH,
                          payloadDir, MAX_PATH, &inVenv)) {
-        PykexLog("PyKexLdr: interpreter DLL not found "
+        PykexLogForce("PyKexLdr: interpreter DLL not found "
                  "(looked next to launcher, then ..\\pyvenv.cfg home)\r\n");
         return 9009;
     }
@@ -345,12 +345,12 @@ static DWORD PykexMain(void)
 
     hPy = LoadLibraryExW(dllPath, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (!hPy) {
-        PykexLog("PyKexLdr: LoadLibrary of the interpreter DLL failed\r\n");
+        PykexLogForce("PyKexLdr: LoadLibrary of the interpreter DLL failed\r\n");
         return 9009;
     }
     pyMain = (PYKEX_PY_MAIN) GetProcAddress(hPy, "Py_Main");
     if (!pyMain) {
-        PykexLog("PyKexLdr: interpreter DLL has no Py_Main export\r\n");
+        PykexLogForce("PyKexLdr: interpreter DLL has no Py_Main export\r\n");
         return 9009;
     }
 
@@ -366,12 +366,12 @@ static DWORD PykexMain(void)
             toArgv = (PYKEX_CMDLINE_TO_ARGV) GetProcAddress(hShell,
                                                             "CommandLineToArgvW");
         if (!toArgv) {
-            PykexLog("PyKexLdr: CommandLineToArgvW unavailable\r\n");
+            PykexLogForce("PyKexLdr: CommandLineToArgvW unavailable\r\n");
             return 9009;
         }
         argv = toArgv(GetCommandLineW(), &argc);
         if (!argv) {
-            PykexLog("PyKexLdr: CommandLineToArgvW failed\r\n");
+            PykexLogForce("PyKexLdr: CommandLineToArgvW failed\r\n");
             return 9009;
         }
     }

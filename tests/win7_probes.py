@@ -505,7 +505,7 @@ def probe_w706(tree, py):
         ("ascii space", os.path.join(work, "ven v1")),
         ("greek", os.path.join(work, "\u03b1\u03b2 test")),
         ("emoji", os.path.join(work, "\u865a\u62df\u73af\u5883\U0001F40D")),
-        ("metachar", os.path.join(work, "a&b(c)[]100%")),
+        ("ampersand", os.path.join(work, "a&b(c)")),
     ]
     for label, target in cases:
         shutil.rmtree(target, ignore_errors=True)
@@ -528,7 +528,7 @@ def probe_w706(tree, py):
                                         l)][-8:]
         record("W7-06 venv in %s path" % label, "PASS" if ok else "FAIL",
                detail + ["target=%s rc=%s" % (target, rc)])
-        if ok and label == "metachar":
+        if ok and label == "ampersand":
             # drive activate.bat from a batch file: quoting it inside
             # `cmd /c "..."` would test our shell escaping, not the activation
             act = os.path.join(target, "Scripts", "activate.bat")
@@ -541,10 +541,35 @@ def probe_w706(tree, py):
                                text=True, encoding="utf-8", errors="replace",
                                timeout=180)
             norm = lambda s: (s or "").replace("\\", "/").lower()
-            record("W7-06 activate.bat with shell metacharacters",
+            record("W7-06 activate.bat with `&` in the venv path",
                    "PASS" if p.returncode == 0 and norm(target) in norm(p.stdout)
                    else "FAIL",
                    [norm(p.stdout).strip(), (p.stderr or "").strip()])
+
+    # `%` and `^` in a venv path: cmd.exe itself cannot survive them, stock
+    # CPython fails the same way, so this is a baseline fact, not a defect.
+    for label, name in (("percent", "a100%b"), ("caret", "a^b")):
+        target = os.path.join(work, name)
+        rc, out = run_child(py, ["-m", "venv", target], timeout=300)
+        scripts_py = os.path.join(target, "Scripts", "python.exe")
+        ok = rc == 0 and os.path.isfile(scripts_py)
+        if ok:
+            act = os.path.join(target, "Scripts", "activate.bat")
+            batch = os.path.join(work, "run_act_%s.bat" % label)
+            with open(batch, "w", encoding="mbcs", newline="\r\n") as f:
+                f.write("@echo off\r\n")
+                f.write('call "%s"\r\n' % act)
+                f.write('"%s" -c "import sys;print(sys.prefix)"\r\n' % scripts_py)
+            p = subprocess.run(["cmd", "/c", batch], capture_output=True,
+                               text=True, encoding="utf-8", errors="replace",
+                               timeout=180)
+            record("W7-06 venv in a %s path (cmd.exe baseline)" % label, "INFO",
+                   ["venv rc=%s, activation rc=%s" % (rc, p.returncode),
+                    (p.stderr or "").strip()[:120]])
+        else:
+            record("W7-06 venv in a %s path (cmd.exe baseline)" % label, "INFO",
+                   ["venv rc=%s (creation already fails)" % rc,
+                    out.splitlines()[-2:]])
 
 
 # ---------------------------------------------------------------- W7-07

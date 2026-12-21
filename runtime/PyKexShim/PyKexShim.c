@@ -326,6 +326,20 @@ __declspec(dllexport) VOID WINAPI GetCurrentThreadStackLimits(
 }
 
 
+
+/* temporary: report what the implementation sees, including the stack pointer
+   taken from a local (the caller's own frame). */
+__declspec(dllexport) void WINAPI PyKexDebug(unsigned long long *out)
+{
+    PYKEX_TIB *teb = pykex_teb();
+    unsigned char here;
+    out[0] = (unsigned long long) GetModuleHandleW(NULL);
+    out[1] = (unsigned long long) pykex_stack_reserve();
+    out[2] = (unsigned long long) (teb ? (unsigned long long) teb->StackBase : 0);
+    out[3] = (unsigned long long) (teb ? (unsigned long long) teb->StackLimit : 0);
+    out[4] = (unsigned long long) (unsigned long long) (uintptr_t) &here;
+}
+
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 {
     (void) hinst; (void) reason; (void) reserved;

@@ -205,7 +205,7 @@ static DWORD PykexMain(void)
     GetModuleFileNameW(NULL, selfPath, MAX_PATH);
 
     if (!PykexResolvePython(selfPath, gui, python, MAX_PATH)) {
-        PykexLog("PyKexExe: python.exe not found next to this shim or one "
+        PykexLogForce("PyKexExe: python.exe not found next to this shim or one "
                  "level up\r\n");
         return 9009;
     }
@@ -233,7 +233,7 @@ static DWORD PykexMain(void)
     need = (DWORD) (lp + la + ls + lr + 8);
     cmdLine = (WCHAR *) HeapAlloc(GetProcessHeap(), 0, need * sizeof(WCHAR));
     if (!cmdLine) {
-        PykexLog("PyKexExe: out of memory\r\n");
+        PykexLogForce("PyKexExe: out of memory\r\n");
         return 9009;
     }
     w = cmdLine;
@@ -260,7 +260,7 @@ static DWORD PykexMain(void)
 
     if (!CreateProcessW(python, cmdLine, NULL, NULL, TRUE, 0, NULL, NULL,
                         &si, &pi)) {
-        PykexLog("PyKexExe: CreateProcessW failed\r\n");
+        PykexLogForce("PyKexExe: CreateProcessW failed\r\n");
         HeapFree(GetProcessHeap(), 0, cmdLine);
         return 9009;
     }

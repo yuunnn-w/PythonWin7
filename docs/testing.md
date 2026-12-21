@@ -138,11 +138,17 @@ tools\win7_check.bat <树目录>
 | 门槛 | 命令（在树的上一级目录） | 通过判据 |
 |---|---|---|
 | 3.12 深 C 递归（W7-01） | `Python312\python.exe -m test -q test_call test_descr test_isinstance` | 这一次调用输出 `Tests result: SUCCESS`，不得出现 0xC00000FD；桩的 PE 栈保留 ≥3 MB（`tests\win7_probes.py` 的 w701 直接打印两处数值） |
-| 3.15 栈保护（W7-02） | `Python315\python.exe -c "import _testinternalcapi as t; t.test_threadstate_set_stack_protection()"` | 退出码 0，无 CRT 断言弹窗 |
+| 3.15 栈保护（W7-02） | `Python315\python.exe -c "import _testinternalcapi as t; t.test_threadstate_set_stack_protection()"` | 退出码 0，无 CRT 断言弹窗（**2026-12-21 真机仍 abort**：KxBase 的区间不含栈指针已修，另因未明，见 CHANGELOG 0.2.2 的 W7-02 段） |
 | 环境变量透传（W7-03） | `set PYTHONPATH=<某目录> && Python312\python.exe -c "import os,sys;print(os.environ.get('PYTHONPATH'), sys.path[0])"` | 变量值原样可见；`PYW7_HERMETIC=1` 时才被清掉（`tests/test_isolation.py` 的 I6/I6b/I7/I7b 自动化了这几条） |
 | getppid（W7-05） | `Python312\python.exe -c "import os; print(os.getppid())"` | 打印真实父进程 PID（0.2.1 起由 `PyKexShim.dll` 实现 `Pss*`，w705 还做一层嵌套进程核对） |
 | Unicode 环境变量（W7-04） | `tests\win7_probes.py --only w704` | `os.environ` 与 `GetEnvironmentVariableW`、`_wgetenv` 三者一致；不一致时探针会把原始环境块整段打出来，用来定位是复制环节还是 UCRT 读取环节 |
 | Unicode venv（W7-06） | 在含希腊文/emoji 的路径下 `Python312\python.exe -m venv <路径>` | `ensurepip` 成功；失败时 w706 会分别跑 `--without-pip` 与 `ensurepip -v` 给出断点 |
 | idlelib HiDPI（W7-07） | `Python315\python.exe -m test -q test_idle` | `test_fix_win_hidpi` 不再因缺 `shcore` 失败（0.2.1 起该用例在无 shcore 时 skip） |
 | 全量套件 | `tests\test_isolation.py --tree <树>`、`tests\test_win7_tree.py --tree <树>` | 两套都是 13 passed / 0 failed（默认只驱动交付入口 `python.exe`；`--entries stub,real` 时 real 列按 `*.exe.pyw7orig` 计） |
+| 完整回归 | `Python3XX\python.exe -I -m test -j2 --timeout=180 -w` | 与上一版的失败清单对比（2026-12-21 实测：3.12 9 个文件、3.15 19 个，基线分别是 24 / 25，见 CHANGELOG 的回归小节） |
+
+2026-12-21 那一轮的两点补充：
+
+- 报告里"外部线程检查"那一类用例（`test_external_inspection`）不要直接算作本包的缺陷：它在 `-m test` 下失败、在 `-m unittest` 下 2 毫秒通过，根因是 CPython 自己的跑器在 Windows 上多起一个线程（`WindowsLoadTracker`），用例却要求"恰好 2 个线程"。`tests\win7_probes.py` 现在把这两种跑法都跑一遍再下判据。
+- 启动器的那行提示只在**交互控制台**上打印（管道/重定向流里要 `PYW7DEBUG=1` 才有），否则 `test_platform`/`test_sysconfig` 那种逐字节比 stderr 的用例会一直失败；解释退出码的几条消息仍无条件输出（`PykexLogForce`）。
 

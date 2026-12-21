@@ -30,23 +30,44 @@
 
 ### 真机复验（2026-12-21，AZUSA-PC：Win7 SP1 6.1.7601、i7-12700 20 逻辑核、64 GB、系统装有 VxKex）
 
-传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机一致后才解压使用。
+传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机一致后才解压使用；0.2.2 的改动改用**逐文件哈希差集**（143 / 304 个文件，各打一个 zip）就地升级，升级后两棵树的 `pywin7gate verify` 都是 0 hash problems（4444 / 3918 条），与构建机条数一致。
 
-| 项 | 0.2.1 的真机结果 | 0.2.2 的处理 |
+| 项 | 0.2.1 的真机结果 | 0.2.2 的真机结果 |
 |---|---|---|
-| 验收套件（G0-G5+S） | **13/13 全绿**（`scan_tree` `missing=0 errors=0`、门禁 `verify` 4436 条 0 哈希问题、G5 运行时改写与负对照都符合预期） | 重新打包后同样跑一遍 |
+| 验收套件（G0-G5+S） | 13/13 全绿（`scan_tree` `missing=0 errors=0`、门禁 4436 条 0 哈希问题、G5 运行时改写与负对照符合预期） | **13/13 全绿**（两棵树） |
 | W7-01 深 C 递归 | 已修并确认：桩的栈保留 3,000,000，`test_call`/`test_descr`/`test_isinstance` → `Tests result: SUCCESS` | 无变化 |
 | W7-03 环境透传 | 已修并确认（含 `PYW7_HERMETIC=1` 开关） | 无变化 |
 | W7-05 `os.getppid()` | 已修并确认（含两层嵌套的父 PID 核对） | 无变化 |
 | W7-07 IDLE HiDPI | 已修并确认（无 `shcore` 时该用例 skip，`test_idle` SUCCESS） | 无变化 |
 | W7-08 入口隔离 | 已修并确认 | 无变化 |
-| §5.1 `test_math`/`test_ctypes`（3.12） | 真机串行与 `-j2` 一致且都 SUCCESS | 无变化 |
-| W7-02 | 真机仍中止 | 本轮修复（自实现栈区间） |
-| W7-04 | 真机逐字符定位到 UCRT | 本轮修复（换 14393） |
-| W7-06 | Greek 通过；Emoji 路径与 `\\?\` 目标路径失败 | 随 UCRT 消失 |
-| §6.4 `activate.bat` | 真机含 `&` 路径有报错行 | 本轮 site-patch |
-| §5.2 `dllist` 大小写 | 3.15 用例在真机判失败 | 本轮 site-patch |
-| `test_external_inspection` | 与 Win11 同因 | 归入上游/跑器 |
+| §5.1 `test_math`/`test_ctypes`（3.12） | 串行与 `-j2` 一致且都 SUCCESS | 无变化 |
+| **W7-04 环境变量 Unicode** | 逐字符定位到随包 UCRT | **PASS**（两棵树，无一处偏差） |
+| **W7-06 Unicode 路径 venv** | Greek 通过；Emoji 与 `\\?\` 目标路径失败 | **四种路径 venv 全通过**（3.12 的 Emoji 也好了） |
+| W7-02（3.15 栈保护） | `Fatal Python error: Aborted` | 仍 abort —— 见下 |
+| `test_external_inspection` | 与 Win11 同因 | 归入上游/测试跑器 |
+
+**W7-02 仍未闭环（3.15，真机）。** 已排除的变量：两种 UCRT（14393 / 10240）、`-S -E`、`PYW7HOOK=0` 都同样 abort，`test_capi` 同样 abort。已确认修掉的部分：KxBase 报的区间不含当前栈指针（`0x160000..0x440000` 对栈指针 `0x1849998`），换成自实现后在真机量到 `low=0x492280 / high=0x4C0000 / sp=0x4BEAA0`，区间确实包住栈指针，语义与真 API 一致（`StackBase − 取整后的保留量`）。另外 CPython 自己的三个内部读数两台机器完全相同（`get_stack_margin()=16384`、`get_recursion_depth()=1`、`get_c_recursion_remaining()=9000`），所以递归预算不是差异来源。拿上游对照这条路走不通：**官方 `python-3.15.3-amd64.exe` 在 Win7 上直接被 launch condition 挡住**（`exit=1`，日志里只有变量表、没有 MSI 计划），真机上装不出原生 3.15。下一步需要 CRT 断言文本：`ucrtbase` 不导出 `_CrtSetReportMode`（本机与真机都核实过），所以要调试器或另找上报通道。
+
+**3.12 的 `test_capi`**：探针那次报过 `Windows fatal exception: access violation`（`importlib._bootstrap_external._fill_cache`）；单独连跑三次都是 `Tests result: SUCCESS`（4.4 秒 / 677 项），记为偶发，完整回归里再看。
+
+**`activate.bat`**：本轮 site-patch 解决 `&`；真机上 `%`、`^` 路径仍然失败，官方 CPython 同样失败（cmd.exe 的限制），探针已把这两种记为基线事实而不是缺陷。
+### 完整标准库回归（真机，0.2.2：`python -I -m test -j2 --timeout=180 -w`）
+
+| 树 | 测试数 | 失败 | 跳过 | 失败文件 | 报告附录 A 的同类基线 |
+|---|---|---|---|---|---|
+| 3.12（启动器提示修复后复测） | 41,282 | 63 | 2,825 | **9** | 24 个文件 |
+| 3.15 | 48,922 | 68 | 3,799 | **19** | 25 个文件 |
+
+**3.12 从 24 降到 9。** 消失的：`test_call` / `test_descr` / `test_isinstance`（就是 W7-01 那三项）、`test_calendar`、`test_cmd_line`、`test_cmd_line_script`、`test_compileall`、`test_httpservers`、`test_import`、`test_io`、`test_logging`、`test_posix`、`test_ssl`、`test_strptime`、`test_time`、`test_warnings`、`test.test_pydoc.test_pydoc`。仍在的 9 个：`test_bz2`、`test_importlib`、`test_ntpath`、`test_os`、`test_shutil`、`test_site`、`test_venv`、`test_winconsoleio`、`test_zoneinfo`（其中 `test_bz2`、`test_shutil` 是外部命令缺件，见下）。
+
+**3.15 从 25 降到 19。** 消失的：`test_argparse`、`test_cmd_line`、`test_cmd_line_script`、`test_compileall`、`test_idle`（W7-07 的 IDLE 一项）、`test_import`、`test_logging`、`test_repl`、`test_runpy`、`test_subprocess`。仍在的：`test_capi`（= W7-02，未闭环）、`test_ctypes`、`test_external_inspection`、`test_importlib`、`test_inspect.test_inspect`、`test_io.test_winconsoleio`、`test_locale`、`test_math`、`test_ntpath`、`test_os.test_windows`、`test_pydoc.test_pydoc`、`test_profiling`、`test_site`、`test_venv`、`test_warnings`。
+
+两个"新增"的失败文件都不是缺陷：
+
+- `test_platform.test_architecture_via_symlink` 与 `test_sysconfig.test_symlink`：把启动器复制到临时目录再与原件逐字节比 stdout/stderr，差的那一行是 `PyKexLdr: runtime layer not loaded; continuing without it`。本轮把这条提示改成**只在交互控制台上打印、在管道/重定向流里只在 `PYW7DEBUG=1` 时打印**（`PykexLog` 的新规则；解释退出码的那几条仍无条件输出，走 `PykexLogForce`）。改后两棵树复测都通过，3.12 的整轮失败数也从 10 降到 9。
+- `test_shutil.test_unzip_zipfile` 与 `test_bz2`（12 个 error）：真机上没有外部 `unzip` / `bunzip2`，两个用例就是调它们，属环境缺件；3.12 与 3.15 表现相同。
+
+`test_subprocess` 在第一轮里报过 1 error/4 failures，重跑那一批 8 个用例全过 —— 记为 `-j2` 下的偶发。
 
 ### 真机复验工具
 

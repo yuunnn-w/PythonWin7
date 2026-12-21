@@ -772,14 +772,16 @@ Panel/NiceGUI/… 全装、mlflow 三件套共享 750 个文件等）属于"按 
    `lock_cp312.txt` / `lock_cp315.txt`。生成方法（在联网开发机上，两条命令）：
 
    ```bat
-   uv pip compile examples\requirements.txt --python-version 3.12 ^
+   uv pip compile examples\requirements.txt --python-version 3.12 --refresh ^
        --python-platform windows -o examples\lock_cp312.txt
 
    rem 3.15 树先按行内标记 skip315 过滤（被标记的包及其原因就写在 requirements.txt 那一行）
    findstr /V "skip315" examples\requirements.txt > %TEMP%\req315.txt
-   uv pip compile %TEMP%\req315.txt --python-version 3.15 ^
+   uv pip compile %TEMP%\req315.txt --python-version 3.15 --refresh ^
        --python-platform windows -o examples\lock_cp315.txt
    ```
+
+   `--refresh` 不是可选项：不加它时 uv 的热缓存会给出更旧的非最大解（见下文「生成锁定必须带 `--refresh`」一节）。
 
    规则是：**核心栈必须最新**（numpy/scipy/pandas/matplotlib/scikit-learn/… 见
    `docs/packages.md` 各节 ⭐ 项）；其余包也逐个尝试到最新，做不到的**逐条记录

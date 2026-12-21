@@ -139,17 +139,59 @@ static BOOL PykexHermeticRequested(void)
     return n > 0 && n < (DWORD)(sizeof(value) / sizeof(value[0])) && value[0] == L'1';
 }
 
-// one-line diagnostic to stderr (stderr handle is absent in a GUI process;
-// then this is a no-op, which is what the launchers want)
+// PYW7DEBUG=1 turns the launchers' diagnostics into "always print", the way
+// the debug log convention already works.  Without it, a redirected stream is
+// treated as noise: the test suite copies the launcher into a temp dir and
+// compares stdout/stderr byte for byte (test_platform.test_architecture_via_
+// symlink, test_sysconfig.test_symlink), so an informational line has to stay
+// out of a pipe -- a console still shows it, because there a user is watching.
+static BOOL PykexDebugEnabled(void)
+{
+    WCHAR value[8];
+    DWORD n = GetEnvironmentVariableW(L"PYW7DEBUG", value,
+                                      (DWORD)(sizeof(value) / sizeof(value[0])));
+    return n > 0 && n < (DWORD)(sizeof(value) / sizeof(value[0])) && value[0] == L'1';
+}
+
+static HANDLE PykexStdErr(void)
+{
+    HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+    if (!h || h == INVALID_HANDLE_VALUE)
+        return NULL;
+    return h;
+}
+
+static BOOL PykexStdErrIsConsole(void)
+{
+    HANDLE h = PykexStdErr();
+    return h != NULL && GetFileType(h) == FILE_TYPE_CHAR;
+}
+
+// one-line diagnostic on stderr, suppressed in a redirected stream unless
+// PYW7DEBUG=1 (see PykexDebugEnabled); absent in a GUI process, which is what
+// the launchers want.  Fatal paths use PykexLogForce instead.
 static void PykexLog(const char *msg)
 {
+    HANDLE h = PykexStdErr();
+    if (!h || !(PykexStdErrIsConsole() || PykexDebugEnabled()))
+        return;
     DWORD written;
-    HANDLE hErr = GetStdHandle(STD_ERROR_HANDLE);
-    if (hErr && hErr != INVALID_HANDLE_VALUE) {
-        DWORD n = 0;
-        while (msg[n]) n++;
-        WriteFile(hErr, msg, n, &written, NULL);
-    }
+    DWORD n = 0;
+    while (msg[n]) n++;
+    WriteFile(h, msg, n, &written, NULL);
+}
+
+// the same, unconditionally -- for messages that are the only explanation of
+// an exit code (interpreter DLL not found, LoadLibrary failed, ...)
+static void PykexLogForce(const char *msg)
+{
+    HANDLE h = PykexStdErr();
+    if (!h)
+        return;
+    DWORD written;
+    DWORD n = 0;
+    while (msg[n]) n++;
+    WriteFile(h, msg, n, &written, NULL);
 }
 
 #endif // PYKEX_H
