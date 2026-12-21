@@ -28,6 +28,12 @@
 - **`test_math` / `test_ctypes` 随运行方式变化（报告 §5.1）**：3.12 树在真机上串行与 `-j2` 结论一致且都 SUCCESS；3.15 树仍需第二轮观察。
 - **venv 路径含 `%` / `^`**：官方 CPython 同样失败，属 cmd 的限制。
 
+### 包侧的两个发现（本轮新查出，都不在报告里）
+
+- **`cv2` 整包缺失**：`opencv-python` 与 `opencv_python_headless` 的 RECORD 都列着 `cv2/…`（各 42 条），树里却只有两个 `.dist-info`，`Lib\site-packages\cv2` 根本不存在；`uv pip install` 于是判定"已安装"（`Checked 1 package`）而什么都不补。成因是这几个 opencv 发行包共享同一批路径，卸掉其中一个（§8 那轮删过 `opencv-contrib-python`）时把共享载荷一起带走了。修法：`uv pip install --reinstall`（两棵树各装那两个包），`import cv2` 恢复到 5.1.0，连带 6 个依赖 cv2 的包（albumentations / albucore / easyocr / camelot_py / pdf2docx / rapidocr_onnxruntime）。
+- **WinError 127（`ERROR_PROC_NOT_FOUND`）家族**：`sklearn/_distributor_init.py` 用 `WinDLL(<sklearn>\.libs\msvcp140.dll)` 按**绝对路径**自己加载那份 vendored CRT；那一份（652 KB，较新的 VS 运行时）静态导入 `KERNEL32!CreateFile2`、`CopyFile2`、`GetSystemTimePreciseAsFileTime`，裸 Win7 没有 → 加载器直接 127，任何 hook 都还没参与。同类的文件在 3.12 树里共 **91 个**，涉及 37 个函数，出现最多的三组是 `WaitOnAddress` / `WakeByAddressSingle` / `WakeByAddressAll`（各 43–47 个文件）、`GetSystemTimePreciseAsFileTime`（28）、`CreateFile2`（20）。`kxbase.dll` 把这些全都实现了，所以修法就是门禁已有的静态重定向。真机实测：只改 `sklearn/.libs/msvcp140.dll` 一个文件，`import sklearn` 立刻通过（sklearn 1.10.0 + scipy 1.18.1）。`build_pack` 第 6 步新增 `redirect_site_pe()`：扫 site-packages 的 PE 文件，把落在系统 DLL 上的 Win7 缺失导入逐个指到 `kxbase.dll`（或 `fixers.OWN_IMPL_FUNCS` 的自研实现，优先于 KxBase），幂等——改完的导入名指向确实导出该函数的 DLL，第二轮扫描没有可做项。
+  门禁原先把这些文件判为"运行时层覆盖"，这对**加载器拉进来**的模块成立；不成立的是上面这种"包自己按绝对路径打开"的副本，以及 vendored 副本里直接点名系统 Win8+ 函数的导入。
+
 ### 真机复验（2026-12-21，AZUSA-PC：Win7 SP1 6.1.7601、i7-12700 20 逻辑核、64 GB、系统装有 VxKex）
 
 传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机一致后才解压使用；0.2.2 的改动改用**逐文件哈希差集**（143 / 304 个文件，各打一个 zip）就地升级，升级后两棵树的 `pywin7gate verify` 都是 0 hash problems（4444 / 3918 条），与构建机条数一致。

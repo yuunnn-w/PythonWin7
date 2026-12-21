@@ -38,8 +38,11 @@ Steps performed (each recorded in <tree>\\pywin7-pack-manifest.json):
   5. install pywin7gate into Lib\\pywin7gate and Lib\\sitecustomize.py
      (embeddable trees: <python3XX>._pth is extended with Lib /
      Lib\\site-packages / "import site" so the gate loads);
-  6. flatten vendored *.libs in site-packages (numpy.libs etc.) and gate
-     every binary already in site-packages;
+  6. flatten vendored *.libs in site-packages (numpy.libs etc.), statically
+     redirect the Win8+ imports of site-packages PE files (the copies a package
+     opens by absolute path — sklearn/.libs/msvcp140.dll and friends — fail with
+     WinError 127 before any hook is involved), then gate every binary already
+     in site-packages;
   7. install the runtime layer (default; disable with --no-launcher):
      the entry-point exes (python.exe, pythonw.exe, pythonX.Yt.exe,
      pythonwX.Yt.exe -- whatever the tree actually contains) are renamed to
@@ -627,6 +630,114 @@ def prune_unusable(tree, sp, actions, dry_run, log):
                 gate.save_manifest(man, sp)
 
 
+SYSTEM_IMPORT_DLLS = ("kernel32.dll", "kernelbase.dll", "ntdll.dll",
+                       "ucrtbase.dll")
+
+
+def is_system_import(dll):
+    """True for the DLLs whose names the loader resolves on the target OS.
+
+    The C++ runtime symbols (msvcp140/vcruntime140) are not: we ship those
+    copies ourselves, so an entry missing from the Win7 baseline is normal.
+    """
+    low = dll.lower()
+    return (low in SYSTEM_IMPORT_DLLS
+            or low.startswith("api-ms-win-") or low.startswith("ext-ms-win-"))
+
+
+def redirect_site_pe(tree, sp, actions, dry_run, log):
+    """Redirect the Win8+ imports of site-packages PE files, statically.
+
+    The gate classifies most of those imports as runtime-covered (PyKexBoot
+    rewrites the descriptors when the loader pulls the module in), which holds
+    for the ordinary case.  Two cases are not covered by that:
+
+      * a file the package opens itself by absolute path -- sklearn's
+        `_distributor_init.py` does `WinDLL(<sklearn>/.libs/msvcp140.dll)`, and
+        that copy imports CreateFile2 / CopyFile2 /
+        GetSystemTimePreciseAsFileTime, none of which bare Win7 has;
+      * the same for every vendored copy that names those functions.
+
+    Either way the loader fails with ERROR_PROC_NOT_FOUND (WinError 127) before
+    any of our hooks is involved.  Redirect each such import to the Kx
+    implementation, or to our own one when we implement it
+    (`fixers.OWN_IMPL_FUNCS`, which wins over KxBase).  Idempotent: after the
+    redirect the import names a DLL that exports the function, so a second pass
+    finds nothing to do.
+    """
+    baseline = pemod.load_baseline("6.1.7600")
+    kx_index = fixers.build_kx_index(tree)
+    own = {fn.lower(): target for fn, target in fixers.OWN_IMPL_FUNCS.items()}
+    # One index per directory: rebuilding it per file is O(files x dirs), which
+    # is what made the first version crawl (and grow to 700 MB).
+    indexes = {}
+
+    def index_for(path):
+        parent = os.path.dirname(path)
+        if parent not in indexes:
+            indexes[parent] = pemod.ExtraDllIndex([tree, sp, parent])
+        return indexes[parent]
+
+    patched, unresolvable, noslack = 0, [], []
+    for root, dirs, files in os.walk(sp):
+        for name in files:
+            if not name.lower().endswith((".dll", ".pyd", ".exe")):
+                continue
+            path = os.path.join(root, name)
+            if is_patched(path):
+                # the gate (or an earlier run of this step) already relocated
+                # the descriptor table; patching twice would need a second .pyw7i
+                continue
+            try:
+                result = pemod.scan_file(path, baseline, index_for(path))
+            except (pemod.PEError, OSError, ValueError):
+                continue
+            missing = [m for m in (result.get("missing") or [])
+                       if is_system_import(m["dll"])]
+            if not missing:
+                continue
+            patcher = IATPatcher(path)
+            jobs = []
+            for m in missing:
+                target = own.get(m["func"].lower()) or \
+                    fixers.find_kx_target(m["dll"], m["func"], kx_index)
+                if not target:
+                    unresolvable.append("%s!%s" % (m["dll"], m["func"]))
+                    continue
+                try:
+                    patcher.redirect(m["dll"], m["func"], target)
+                except PatchError as exc:
+                    unresolvable.append("%s!%s (%s)" % (m["dll"], m["func"], exc))
+                    continue
+                jobs.append("%s!%s->%s" % (m["dll"], m["func"], target))
+            if not jobs:
+                continue
+            if dry_run:
+                patcher.rollback()
+                patched += 1
+                continue
+            try:
+                patcher.commit()
+            except PatchError as exc:
+                # no room in the PE header for the extra section; commit() raises
+                # before writing anything, so the file is untouched
+                patcher.rollback()
+                noslack.append("%s (%s)" % (os.path.relpath(path, tree), exc))
+                continue
+            patched += 1
+            actions.append({"action": "redirect",
+                            "file": os.path.relpath(path, tree),
+                            "imports": jobs})
+    log("  site-packages redirects: %d files patched, %d unresolvable imports,"
+        " %d files without header slack"
+        % (patched, len(unresolvable), len(noslack)))
+    for item in sorted(set(unresolvable))[:8]:
+        log("    no target: " + item)
+    for item in sorted(noslack)[:8]:
+        log("    no header slack: " + item)
+    return patched
+
+
 def patch_idle_hidpi(tree, actions, dry_run, log):
     """idlelib's HiDPI test calls shcore!GetProcessDpiAwareness directly.
     Windows 7 has no shcore.dll (Windows 8.1+), so the test fails there even
@@ -988,6 +1099,7 @@ def main(argv=None):
                             "action": "flatten-copy",
                             "file": os.path.relpath(os.path.join(d, dll),
                                                     tree)})
+            redirect_site_pe(tree, sp, actions, args.dry_run, log)
             runtime_on = not args.no_launcher and not args.no_vxkex
             ctx = gate.GateContext(root=tree, sp=sp, log=log,
                                    runtime=runtime_on)
