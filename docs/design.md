@@ -194,11 +194,15 @@ venv）仍是官方的 1 MB 版本：2026-12-20 实测把它换成我们的启�
 `hardware_stack_limits()` 把这对值直接喂进递归上限算术，于是 `tstate_set_stack` 的
 断言中止（`Fatal Python error: Aborted`，`_testinternalcapi.pyd` / `_test_capi`）。
 
-修法与 `Pss*` 同机制：`PyKexShim.dll` 自实现 `GetCurrentThreadStackLimits`，
-用 `__readgsqword(0)` 拿到调用线程的 TEB，取 NT_TIB 的 `StackBase`（栈顶）与
-`StackLimit`（已提交底部）——这两个字段在所有 Windows 版本上都存在，且构造上必然
-包住当前栈指针；`fixers.OWN_IMPL_FUNCS` 让它排在 KxBase 之前（`_classify` 与
-`patch_core_dlls` 两条路径都优先自研实现）。不依赖任何 Win8 API，也不需要 CRT。
+修法与 `Pss*` 同机制：`PyKexShim.dll` 自实现 `GetCurrentThreadStackLimits`，`fixers.OWN_IMPL_FUNCS` 让它排在 KxBase 之前（`_classify` 与 `patch_core_dlls` 两条路径都优先自研实现）。不依赖任何 Win8 API，也不需要 CRT。
+
+实现上量过两件事（都在这台 Win11 开发机上用真 API 做对照）：
+
+- TEB 的 `StackLimit` 不是可用的下界——它是**已提交边缘**，新起的线程只有几十 KB（实测 `StackBase - StackLimit` = 40 KB），CPython 拿它当 base 会立刻判"unrecoverable stack overflow (used 5 kB)"。
+- 真 API 报的 `low` 是 `StackBase − 取整后的栈保留量`：同一进程里 `StackBase = 0x...ECE0000`、`low = 0x...A00000`，差值正好是 3,014,656 字节（= 3,000,000 向上取整到页再加对齐余量）。所以实现改成读运行映像的 PE 头：`GetModuleHandleW(NULL)` → `e_lfanew` → `IMAGE_OPTIONAL_HEADER.SizeOfStackReserve`（PE32+ 在 +72 处 8 字节，PE32 在 +72 处 4 字节），取整到页后从 `StackBase` 往回减；再夹一次 `low <= 当前栈指针`，保证报出的区间一定包含调用线程。实测与真 API 差一个页对齐余量（2.863 vs 2.875 MiB），`_testinternalcapi` 的栈保护用例通过。
+- 两个坑记在这里：`__readgsqword(0)` 读到的是 `NT_TIB.ExceptionList`（多数线程为 NULL），TEB 指针在 `NT_TIB.Self`（x64 偏移 0x30，即 `NtCurrentTeb()` 的写法）；另外 `unsigned short` 读出来的 `"MZ"` 是 `0x5A4D`，而字符常量 `'MZ'` 是 `0x4D5A`，两者比较恒为假——写成按字节比较。
+
+已知取舍：工作线程自己的栈保留量在 TEB 里拿不到，实现按运行映像的保留量报，因而对工作线程可能报宽（比它自己的栈大）；代价是深 C 递归在子线程里可能撞到真实栈尾，而不是提前 `RecursionError`。主线程（CPython 启动期唯一会调用的那个）是精确的。
 
 ## 7. 明确不支持的项
 

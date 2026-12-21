@@ -254,31 +254,77 @@ static PYKEX_TIB *pykex_teb(void)
 {
     uintptr_t teb;
 #if defined(_M_X64)
-    teb = (uintptr_t) __readgsqword(0);
+    // NtCurrentTeb(): the TEB pointer is the value *at* NT_TIB.Self (0x30 on
+    // x64).  __readgsqword(0) would be the ExceptionList -- usually NULL, and
+    // then every field below it is a NULL dereference.
+    teb = (uintptr_t) __readgsqword(0x30);
 #else
-    teb = (uintptr_t) __readfsdword(0);
+    // x86: NT_TIB.Self is at 0x1C (seven 4-byte pointers)
+    teb = (uintptr_t) __readfsdword(0x1C);
 #endif
     return (PYKEX_TIB *) teb;
+}
+
+/* What the real GetCurrentThreadStackLimits reports as the low limit is
+   StackBase minus the process's stack reservation, rounded up to pages
+   (measured against kernel32 on Windows 11: StackBase 0x...ECE0000,
+   reservation 3,000,000 bytes -> 0x...2E0000 rounded -> low 0x...A00000,
+   exactly what kernel32 returned).  TEB fields are not enough: StackLimit is
+   only the committed edge (measured 40 KB below the top), so CPython would see
+   a 40 KB stack and trip "unrecoverable stack overflow" immediately. */
+static ULONG_PTR pykex_stack_reserve(void)
+{
+    HMODULE exe = GetModuleHandleW(NULL);
+    const unsigned char *d;
+    unsigned long pe_off, opt;
+    unsigned short magic;
+    unsigned long long reserve = 0;
+
+    if (!exe)
+        return 0;
+    d = (const unsigned char *) exe;
+    /* byte-wise: an unsigned short read of "MZ" is 0x5A4D, while the char
+       constant 'MZ' is 0x4D5A -- comparing them is silently always false. */
+    if (d[0] != 'M' || d[1] != 'Z')
+        return 0;
+    pe_off = *(const unsigned long *) (d + 0x3C);   /* e_lfanew, a DWORD */
+    if (d[pe_off] != 'P' || d[pe_off + 1] != 'E')
+        return 0;
+    opt = pe_off + 24;
+    magic = *(const unsigned short *) (d + opt);
+    /* IMAGE_OPTIONAL_HEADER.SizeOfStackReserve: 8 bytes at opt+72 for PE32+,
+       4 bytes at opt+72 for PE32 (the layout is identical up to that point). */
+    if (magic == 0x20B) {
+        reserve = *(const unsigned long long *) (d + opt + 72);
+    } else if (magic == 0x10B) {
+        reserve = *(const unsigned long *) (d + opt + 72);
+    }
+    /* round up to pages, the way the loader rounds the reservation */
+    return (ULONG_PTR) ((reserve + 4095ull) & ~(ULONG_PTR) 4095);
 }
 
 __declspec(dllexport) VOID WINAPI GetCurrentThreadStackLimits(
     ULONG_PTR *LowLimit, ULONG_PTR *HighLimit)
 {
     PYKEX_TIB *teb = pykex_teb();
-    ULONG_PTR high = (ULONG_PTR) teb->StackBase;
-    ULONG_PTR low = (ULONG_PTR) teb->StackLimit;
+    unsigned char here;
+    ULONG_PTR sp = (ULONG_PTR) (uintptr_t) &here;
+    ULONG_PTR high = 0, low = 0;
+    ULONG_PTR reserve;
 
-    /* StackLimit is the committed base; the guard page below it is not usable,
-       which is what the caller wants.  Never report a range that excludes the
-       live stack pointer. */
-    if (low > high) {
-        ULONG_PTR swap = low;
-        low = high;
-        high = swap;
-    }
+    if (teb)
+        high = (ULONG_PTR) teb->StackBase;
+    reserve = pykex_stack_reserve();
+    if (high && reserve)
+        low = high - reserve;
+    if (high && !low)
+        low = (ULONG_PTR) teb->StackLimit;
+    if (sp < low)
+        low = sp;            /* never report a range that excludes the stack */
     if (LowLimit) *LowLimit = low;
     if (HighLimit) *HighLimit = high;
 }
+
 
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)
 {
