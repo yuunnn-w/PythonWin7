@@ -329,6 +329,37 @@ __declspec(dllexport) VOID WINAPI GetCurrentThreadStackLimits(
 
 /* temporary: report what the implementation sees, including the stack pointer
    taken from a local (the caller's own frame). */
+/* InterlockedIncrement / InterlockedDecrement: kernel32 exports them from
+   Windows 8 on (the Win7 baseline has neither), while vendored CRT copies
+   (msvcp140 and friends) import them by name -- so the loader fails with
+   ERROR_PROC_NOT_FOUND before any hook is involved.  Same semantics as the
+   intrinsic (return the value *after* the update), built on
+   InterlockedCompareExchange, which Windows 7 does have. */
+static LONG pykex_interlocked(LONG *Addres, LONG Delta)
+{
+    LONG value;
+    do {
+        value = *Addres;
+    } while (InterlockedCompareExchange(Addres, value + Delta, value) != value);
+    return value + Delta;
+}
+
+/* the export names have to be the ones the victim imports, but MSVC reserves
+   those identifiers for its intrinsics (C2169), so export under an alias. */
+__declspec(dllexport) LONG WINAPI PykexInterlockedIncrement(LONG *Addres)
+{
+    return pykex_interlocked(Addres, 1);
+}
+
+__declspec(dllexport) LONG WINAPI PykexInterlockedDecrement(LONG *Addres)
+{
+    return pykex_interlocked(Addres, -1);
+}
+
+#pragma comment(linker, "/EXPORT:InterlockedIncrement=PykexInterlockedIncrement")
+#pragma comment(linker, "/EXPORT:InterlockedDecrement=PykexInterlockedDecrement")
+
+
 __declspec(dllexport) void WINAPI PyKexDebug(unsigned long long *out)
 {
     PYKEX_TIB *teb = pykex_teb();

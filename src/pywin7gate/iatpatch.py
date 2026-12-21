@@ -65,14 +65,25 @@ DONOR_CANDIDATES = {
 }
 
 
-def pick_donor(src_dll, func_name):
-    """Choose a donor for src_dll/func_name from DONOR_CANDIDATES: the first
-    candidate short enough to overwrite the victim's name record in place.
+def pick_donor(src_dll, func_name, extra_exports=()):
+    """Choose a donor for src_dll/func_name: the first built-in candidate short
+    enough to overwrite the victim's name record in place, else the shortest
+    name of ``extra_exports`` that fits.
+
+    ``extra_exports`` is what the source DLL really exports on the target OS
+    (the Win7 baseline), which is what the donor has to be -- the loader
+    resolves it there, and the address it writes into the victim's slot is
+    overwritten by the appended descriptor afterwards.  Pass it for DLLs that
+    have no entry in DONOR_CANDIDATES (the ``api-ms-win-*`` names).
     Raises PatchError when nothing fits (pass donor= explicitly then)."""
     for cand in DONOR_CANDIDATES.get(src_dll.lower(), ()):
         if len(cand) <= len(func_name):
             return cand
-    raise PatchError("no built-in donor for %s!%s short enough to fit; "
+    fits = sorted({n for n in extra_exports if len(n) <= len(func_name)},
+                  key=lambda n: (len(n), n))
+    if fits:
+        return fits[0]
+    raise PatchError("no donor for %s!%s short enough to fit; "
                      "pass donor= explicitly" % (src_dll, func_name))
 
 
@@ -120,6 +131,7 @@ class IATPatcher:
         if off is None:
             raise PatchError("no import directory")
         idx = 0
+        seen = False
         while True:
             ilt_rva, ts, _fwd, name_rva, ft_rva = struct.unpack_from(
                 "<IIIII", self.buf, off + idx * 20)
@@ -128,6 +140,7 @@ class IATPatcher:
             noff = self.pe.rva_to_off(name_rva)
             dll = self.pe.cstr(noff) if noff is not None else ""
             if dll.lower() == src_dll.lower():
+                seen = True
                 if ts == 0xFFFFFFFF:
                     raise PatchError("bound import descriptor for %s; "
                                      "refusing" % src_dll)
@@ -153,9 +166,13 @@ class IATPatcher:
                     i += 1
                     if i > 100000:
                         break
-                raise PatchError("%s!%s not found in import table"
-                                 % (src_dll, func_name))
+                # A DLL can have several import descriptors (a tool that splits
+                # its imports, or a Rust-built module): keep looking through the
+                # ones that carry the same name before giving up.
             idx += 1
+        if seen:
+            raise PatchError("%s!%s not found in import table"
+                             % (src_dll, func_name))
         raise PatchError("descriptor for %s not found" % src_dll)
 
     # ------------------------------------------------------------------

@@ -145,6 +145,15 @@ CPython 3.15 自己改用 `NtQueryInformationProcess`，但 python315.dll 仍导
 
 .exe 一律走静态修：子进程镜像的导入快照先于注入完成（§5.3 的边界）。所有修复写入 `Lib\site-packages\.pywin7-gate-manifest.json`（前后 SHA-256、动作、产物清单），`python -m pywin7gate verify` 校验、`restore` 回滚单文件。
 
+**site-packages 的静态重定向（`build_pack` 第 6 步 `redirect_site_pe`）**：上表的 runtime-cover 判据对"加载器拉进来"的模块成立，对**包自己按绝对路径打开**的副本不成立——`sklearn/_distributor_init.py` 的 `WinDLL(<sklearn>\.libs\msvcp140.dll)` 就是这一类，那份 vendored CRT 静态导入 `CreateFile2`/`CopyFile2`/`GetSystemTimePreciseAsFileTime`，裸 Win7 上没有，加载器直接 127，任何 hook 都还没参与。所以这一遍把 site-packages 里的 PE 文件全扫一遍，把落在系统 DLL 上的 Win7 缺失导入就地修掉，按**导入描述符**分两组选手段：
+
+| 源描述符 | 手段 | 为什么 |
+|---|---|---|
+| `api-ms-win-*` / `ext-ms-win-*`（Win7 上没有文件，或有文件但没这个函数） | **整描述符换名**：`fixers.find_kx_retarget` 找一个导出覆盖该描述符全部名字的 Kx dll，`IATPatcher.retarget_dll` 就地把 DLL 名换成它 | 加载器是在**找 DLL** 时失败，不是找函数，donor 技巧（就地改写函数名）无从下手；不需要新节，也不要求头里有空位 |
+| 真系统 DLL（kernel32 / user32 / …） | **donor 交换**：把这一个导入改指到 Kx 实现（或 `fixers.OWN_IMPL_FUNCS` 的自研实现，优先于 KxBase），源描述符里的名字就地改写成一个更短的、目标 OS 上确实存在的名字 | 目标 OS 上该 DLL 存在，只是缺这个函数；`pick_donor` 的候选来自内置表，表里没有时取 `baseline[dll]`（Win7 上该 DLL 的真实导出）里最短且放得下的那个 |
+
+幂等：修完的导入名指向确实导出该函数的 DLL，第二轮扫描没有可做项。两个已知缺口：`casadi` 的 `libcasadi.dll` / `std-e414687e…dll` 头里没有加节的空位（`commit()` 在写盘前抛 `PatchError`，文件不动），以及 `IATPatcher` 只扫普通导入表、不扫延迟导入表。
+
 **delvewheel 摊平（flatten_vendored）的必要性**：KxBase 的 AddDllDirectory 模拟不改动真 loader 搜索路径，numpy 这类靠 `os.add_dll_directory(numpy.libs)` 加载vendored DLL 的包在 Win7 上会失败——门禁预先把 vendored DLL 复制到引用者旁边，让 loader 的"应用目录/同目录"规则天然命中。摊平产物记入`pywin7-pack-manifest.json`，`--restore` 可完整清退。
 
 ## 6b. 环境隔离层（隐士树）
@@ -167,7 +176,15 @@ CPython 3.15 自己改用 `NtQueryInformationProcess`，但 python315.dll 仍导
 官方 `python312.exe` 的 `SizeOfStackReserve` 是 2,000,000 字节，`python315.exe` 是
 3,000,000；MSVC 的默认值是 1,048,576。启动器（`PyKexLdr.exe` / `PyKexLdrW.exe` /
 `PyKexExe.exe`）是**进程入口**，它的 PE 头决定整个进程的栈保留，所以三个 build.bat
-链接时都带 `/STACK:3000000`（取两版官方值的大者）。
+链接时都带 `/STACK:8388608`（8 MB）。取值经过两步：
+
+1. 先取两版官方值的大者（3,000,000）解决 W7-01：1 MB 时深层 C 递归在保护触发前撞到
+   保留区末尾。
+2. 再抬到 8 MB 解决 W7-02，见 §6d 的第二步：3.15 的
+   `test_threadstate_set_stack_protection` 用 `sp − 7,654,321` 造一个假栈，而 Windows 7 的
+   加载器把线程栈放在紧贴低址映像的位置（3 MB 保留量下栈顶只有 `0x4C0000` ≈ 5 MB），
+   减法越过地址 0 回绕，`_testinternalcapi.c` 的第三条断言为假。8 MB 把栈顶抬到 ~10 MB，
+   越过回绕点。保留量只占地址空间，`SizeOfStackCommit` 仍是 4,096，不额外吃内存。
 
 为什么在意：CPython 的 C 递归保护不是拍脑袋的常数，而是从
 `GetCurrentThreadStackLimits` 返回的栈范围算出 `c_stack_soft_limit`；栈保留只有 1 MB 时
@@ -175,8 +192,7 @@ CPython 3.15 自己改用 `NtQueryInformationProcess`，但 python315.dll 仍导
 以及 3.15 的 `test_threadstate_set_stack_protection`）会在保护触发前撞到保留区末尾，
 于是 `STATUS_STACK_OVERFLOW`（0xC00000FD）或 CRT 断言。2026-12-20 的 Win7 真机验收报告
 （W7-01/W7-02）就是这一条；在 Win11 上用 0.2.0 的 3.12 树同样能复现，换成 3 MB 启动器后
-三项测试全部通过（W7-01）。**W7-02 不是同一条**：3.15 的栈保护断言在真机上仍中止，
-根因是栈区间本身的实现，见 §6d。**改动 build.bat 的栈设置后必须重编并重跑 build_pack**
+三项测试全部通过（W7-01）。**改动 build.bat 的栈设置后必须重编并重跑 build_pack**
 （启动器副本会被复制进树的 `python.exe` / `pythonw.exe`）。
 
 3.12 及更早的 venv 桩（`Lib/venv/scripts/nt/python.exe`，venv 会把它复制进每个新
@@ -203,6 +219,30 @@ venv）仍是官方的 1 MB 版本：2026-12-20 实测把它换成我们的启�
 - 两个坑记在这里：`__readgsqword(0)` 读到的是 `NT_TIB.ExceptionList`（多数线程为 NULL），TEB 指针在 `NT_TIB.Self`（x64 偏移 0x30，即 `NtCurrentTeb()` 的写法）；另外 `unsigned short` 读出来的 `"MZ"` 是 `0x5A4D`，而字符常量 `'MZ'` 是 `0x4D5A`，两者比较恒为假——写成按字节比较。
 
 已知取舍：工作线程自己的栈保留量在 TEB 里拿不到，实现按运行映像的保留量报，因而对工作线程可能报宽（比它自己的栈大）；代价是深 C 递归在子线程里可能撞到真实栈尾，而不是提前 `RecursionError`。主线程（CPython 启动期唯一会调用的那个）是精确的。
+
+### 6d-bis. W7-02 的收尾：不是栈 API，是用例的算术
+
+上面那步做完，3.15 的 `test_capi` 在真机上仍然 `rc=3`。这一步拿到的是 CRT 断言原文（`ucrtbase` 不导出 `_CrtSetReport*`，所以只能靠断言文本本身）：
+
+```
+Assertion failed: ts->c_stack_soft_limit < ts->c_stack_top,
+file D:\a\1\s\Modules\_testinternalcapi.c, line 3108
+```
+
+出处是 `test_threadstate_set_stack_protection`：它用 `start = sp − size` 造一个假栈再交给 `PyUnstable_ThreadState_SetStackProtection`，而 `tstate_set_stack` 令 `c_stack_top = start + size`、`c_stack_soft_limit = start + 2 × _PyOS_STACK_MARGIN_BYTES`。于是第三条断言等价于 `2M < size`：
+
+| | 常量 | `size = _PyOS_MIN_STACK_SIZE` | `2M` | 断言 |
+|---|---|---|---|---|
+| 任意构建 | `M = _PyOS_STACK_MARGIN × 8` | `3M` | `2M` | `2M < 3M` 恒成立 |
+
+常量层面不可能失败，所以差异只能在运行期。逐字段实测（ctypes 直接调 `PyUnstable_ThreadState_SetStackProtection`，再按 `_PyThreadStateImpl` 的字段序读内存）：两台机器返回**完全相同**的正确值（`top = start + size`、`soft = start + 2M`、`hard = start + M`），三个偏移 `0x3D0 / 0x3D8 / 0x3E0` 一致。差别在 `_testinternalcapi` 自己算的 `start`：
+
+- Win11：`sp = 0x80C88DF148`，`sp − 7,654,321` 仍是正数，三条断言全过。
+- 这台 Win7：`sp = 0x4BEF58`，栈区是 `0x1E0000..0x4C0000`（3 MB 保留量下栈顶只有 5 MB），`sp − 7,654,321` **越过地址 0 回绕**成 `0xFFFFFFFFFFD7A3A7`，于是 `soft = 0xFFFFFFFFFFD7A3A7`、`top = 0x4BEF58`，`soft < top` 为假。前两条断言（`top == start + size`、`hard <= soft`）因为回绕是自洽的，所以恰好只有第三条坏——这与断言文本完全吻合。
+
+也就是说：这是**用例的算术假设**（`size ≤ sp`）在低栈布局下不成立，不是栈区间实现的问题，也不是本包的运行时层——树里保留的官方原版入口 `python315.exe.pyw7orig` 直接跑同样 abort。
+
+修法是抬高栈顶：四个启动器的 `/STACK` 提到 8 MB（§6c 第 2 步），真机上启动器与官方原版入口的 `test_capi` 都从 `rc=3` 变成 `Tests result: SUCCESS`（1,575 项、338 跳过）。
 
 ## 7. 明确不支持的项
 

@@ -247,6 +247,11 @@ OWN_IMPL_FUNCS = {
     # KxBase's TEB pair does not contain the live stack pointer on Windows 7
     # (acceptance report W7-02); PyKexShim reads the calling thread's TEB.
     "getcurrentthreadstacklimits": "pykexshim.dll",
+    # kernel32 exports these from Windows 8 on; the Win7 baseline has neither,
+    # and no Kx dll implements them.  Vendored CRT copies (distlib's t32/w32
+    # launchers, pip's vendored distlib) import them by name.
+    "interlockedincrement": "pykexshim.dll",
+    "interlockeddecrement": "pykexshim.dll",
 }
 
 

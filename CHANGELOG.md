@@ -6,11 +6,23 @@
 ## [0.2.2] - 2026-12-21
 
 按真机复验报告收尾：把报告里剩下的缺陷修完，并把"上游在 Windows 上的失败"、
-"测试跑器造成的假失败"和"本包的缺陷"分开记。
+"测试跑器造成的假失败"和"本包的缺陷"分开记。同一轮里还做了：W7-02 闭环（四个启动器
+的栈保留 3 MB → 8 MB）、site-packages 静态重定向从 164 / 161 条收敛到 **0**、
+`_find_import` 的多描述符修正、`PyKexShim` 补 `Interlocked*`，以及真机上的完整回归、
+第三方检查与性能基准。
 
 ### 修复
 
-- **W7-02（阻断，3.15 `Fatal Python error: Aborted`）根因是 `GetCurrentThreadStackLimits`**。真机上实测：KxBase 版返回的区间是 `0x160000..0x440000`，而当时主线程栈上一个局部变量的地址是 `0x1849998` —— **区间根本不包含当前栈指针**（Win11 上用的是真 API，所以同一个调用通过）。CPython 的 `hardware_stack_limits()` 把这对值直接喂进递归上限算术，于是 `tstate_set_stack` 的断言中止（`_testinternalcapi.test_threadstate_set_stack_protection` 与 `test_capi`）。修法：`PyKexShim.dll` 自实现该函数，`high` 取调用线程 TEB 的 `StackBase`，`low` 按运行映像 PE 头的 `SizeOfStackReserve`（取整到页）回推——真 API 报的就是这个语义（同一进程里 `StackBase - low` 恰好等于取整后的保留量）；再夹一次保证区间包含当前栈指针。`fixers.OWN_IMPL_FUNCS` 让它排在 KxBase 之前（与 W7-05 的 `Pss*` 同一机制）。细节与两个踩到的坑见 `docs/design.md` §6d。
+- **W7-02（阻断，3.15 `Fatal Python error: Aborted`）两步都修完。** 第一步是 `GetCurrentThreadStackLimits`：真机上实测 KxBase 版返回的区间是 `0x160000..0x440000`，而当时主线程栈上一个局部变量的地址是 `0x1849998` —— **区间根本不包含当前栈指针**（Win11 上用的是真 API，所以同一个调用通过）。改成 `PyKexShim.dll` 自实现：`high` 取调用线程 TEB 的 `StackBase`，`low` 按运行映像 PE 头的 `SizeOfStackReserve`（取整到页）回推——真 API 报的就是这个语义（同一进程里 `StackBase - low` 恰好等于取整后的保留量）；再夹一次保证区间包含当前栈指针。`fixers.OWN_IMPL_FUNCS` 让它排在 KxBase 之前（与 W7-05 的 `Pss*` 同一机制）。细节与两个踩到的坑见 `docs/design.md` §6d。
+  第二步（本轮）拿到的是 CRT 断言原文，根因不在栈 API 而在**用例自己的算术**：
+
+  ```
+  Assertion failed: ts->c_stack_soft_limit < ts->c_stack_top,
+  file D:\a\1\s\Modules\_testinternalcapi.c, line 3108
+  ```
+
+  出自 `test_threadstate_set_stack_protection`：它用 `sp − size` 造一个假栈（`size = _PyOS_MIN_STACK_SIZE` 与 `7,654,321`）。这台 Win7 的加载器把线程栈放在紧贴低址映像的位置（3 MB 保留量下栈顶只有 `0x4C0000` ≈ 5 MB，`sp = 0x4BEF58`），于是 `sp − 7,654,321` 越过地址 0 回绕，`soft` 变成 `0xFFFFFFFFFFD7A3A7`，`soft < top` 为假（`c_stack_top == start + size` 与 `hard <= soft` 两条都成立，正好只有第三条坏）。逐字段实测：同一个 `PyUnstable_ThreadState_SetStackProtection` 调用在两台机器上返回**完全相同**的正确值，Win11 上栈在高地址（`sp = 0x80C88DF148`）所以不回绕。用树里保留的官方原版入口 `python315.exe.pyw7orig` 直接跑同样 abort，所以不是本包的运行时层。
+  修法：四个启动器（`PyKexLdr`/`PyKexLdrW`/`PyKexExe`/`PyKexExeW`）的 `/STACK` 从 3,000,000 提到 **8,388,608**——只占地址空间，commit 仍是 4,096——栈顶升到 ~10 MB，越过回绕点。真机实测：启动器与官方原版入口的 `test_capi` 都从 `rc=3` 变成 `Tests result: SUCCESS`（1,575 项、338 跳过）。
 - **W7-04（高，环境变量里的 Unicode 变 `?`）根因是随包 UCRT 的环境初始化**。逐字符比对：原始环境块（`GetEnvironmentStringsW`）与 `GetEnvironmentVariableW` 完好，`os.environ` 与 `_wgetenv` 的值逐字符等于 **cp936 往返结果**（`λόγος` 的 ό/ς、`🐉`、`ä`/`ö` 坏，而恰好能映射的 `λγo`、`é`、`ü`、`€` 完好，所以看起来像随机坏字符）。随包的 10240 版 `_wenviron` 初始化走系统 ANSI 代码页，换成 14393 后两棵树都完全一致。
 - **W7-06（中，3.12 路径 venv）**：希腊文路径在 0.2.1 已通过；剩下的**含 Emoji（代理对）路径**与 `\\?\` 目标路径两处失败都随 UCRT 更换消失（`venv create rc=0`，pip 装上）。
 - **venv `activate.bat` 特殊字符（报告 §6.4）**：3.12 的模板里 `set _OLD_VIRTUAL_PROMPT=…` / `set PROMPT=__VENV_PROMPT__…` 未加引号，路径含 `&` 时每次激活都打印 `'b)' 不是内部或外部命令`（激活本身仍成功）。build_pack 第 9 步新增 `patch_venv_activate_quoting()`，按 CPython 3.13 的上游写法改成 `set "K=V"`。本机实测：含 `&` 的路径下 stock 模板报错、加引号后干净；3.15 的模板上游已加引号，不受影响。
@@ -19,7 +31,9 @@
 ### 随包件变化
 
 - **UCRT**：`ucrtbase.dll` 换成 `10.0.14393.2990`（`assets/ucrt-10.0.14393/`，取自真机 System32 的那一份），23 个 api-set 转发件仍用 KB2999226 原件——这个组合就是真机验证通过的那一组。**"取最新"在这里不成立**：本机 Windows SDK 的 10.0.19041 / 10.0.22621 / 10.0.26100 三份 redist 在真机上实测都会重现码页转换（10.0.19041 那份与 VxKex 预构建的 10.0.19041.789 同属一个版号线，实测一个坏一个干净）。证据与来源记在 `assets/ucrt-10.0.14393/README.txt` 与 `docs/design.md §4`。
-- **`PyKexShim.dll`**：新增 `GetCurrentThreadStackLimits` 导出（自实现，见上）。
+- **`PyKexShim.dll`**：新增 `GetCurrentThreadStackLimits` 导出（自实现，见上）；再新增 `InterlockedIncrement` / `InterlockedDecrement`（Win7 的 kernel32 两个都没有，Kx 也没补，vendored CRT 副本按名导入 → 加载器 127）。导出名用 `/EXPORT:` 别名，因为 MSVC 把这两个标识符留给内建函数（C2169）。
+- **四个启动器**（`PyKexLdr`/`PyKexLdrW`/`PyKexExe`/`PyKexExeW`）：`/STACK` 3,000,000 → **8,388,608**（W7-02，见上）。
+- **`pywin7gate.iatpatch`**：`_find_import()` 原来在第一个同名描述符里找不到就抛错，不再看后面的同名描述符 —— `pipdeptree\_rust.pyd`、`tokenizers\tokenizers.pyd` 各有两个 `KERNEL32.dll` 描述符，于是 `GetSystemTimePreciseAsFileTime` 被误判成"不在导入表里"。改成扫完所有同名描述符再报错（并保留"描述符不存在"与"函数不存在"两种提示）。
 - 两棵发布树重新打包，清单哈希同步（`build_pack` 第 1 步与第 9 步）。
 
 ### 归入上游 / 测试跑器（不是本包的缺陷）
@@ -27,16 +41,25 @@
 - **`test_external_inspection`（报告 §4 的"外部线程检查"）**：4 例 `test_empty_native_thread_stack`（30 秒 busy_retry 超时）+ 1 例 `test_future_waiter_has_empty_stack`（KeyError）。根因是该用例要求"外部视图恰好 2 个线程"，而 CPython 自己的测试跑器在 Windows 上会起第三个线程（`WindowsLoadTracker._update_load`）。证据：同一段代码在 `-m test` 下看到 3 个线程，在 `-m unittest` 下 2 个线程且**2 毫秒通过**；换成完全原生的 `python315.dll`（不带任何补丁、不注入引导层）再加 `-I`（不加载 site-packages）也一样失败。功能本身是好的：外部视图能正确认出"Python 栈为空的原生线程"（`status` 标志、帧数、栈顶函数都对），采样分析器/外部调试器这条能力对用户可用。
 - **`test_math` / `test_ctypes` 随运行方式变化（报告 §5.1）**：3.12 树在真机上串行与 `-j2` 结论一致且都 SUCCESS；3.15 树仍需第二轮观察。
 - **venv 路径含 `%` / `^`**：官方 CPython 同样失败，属 cmd 的限制。
+- **`test_ctypes`（3.15 树，40 个 error）：`WinError 206`（`ERROR_FILENAME_EXCED_RANGE`）。** 出现在两个地方：`pywin32.pth` 的 `os.add_dll_directory()`，以及 `ctypes.CDLL(_ctypes_test.pyd)` / 子解释器里的 `import ctypes`（报 `DLL load failed while importing _ctypes`）。边界已查清，都不是本包的缺陷：
+  - **官方原版入口同样失败**：`python315.exe.pyw7orig -m test test_ctypes` 也是 40 errors，与本包的启动器一模一样。
+  - **3.12 树全过**：`python -m unittest test.test_ctypes` 在 3.12 上是 530 项 `OK`（`concurrent.interpreters` 是 3.14 才有的 API，这条用例本身只在 3.15 存在）。
+  - **只有整包跑才复现**：单个子模块（`test_as_parameter` / `test_callbacks` / `test_loading` / `test_pointers` / `test_parameters` / `test_win32` / `test_random_things`）各自全过，单个用例全过，"16/32 个子解释器 × 4 轮"的最小复现也全过；把整个 `test.test_ctypes` 放进一个进程才失败。
+  - 已排除的变量：解释器旗标（`-u`、`-W error`、`-bb`、`-E`、`-s` 及组合）、环境块大小（涨到 455 个变量无影响）、已加入的 DLL 目录数（300 个无影响）、当前目录（regrtest 的 worker 临时目录里照常成功）、次线程（`CDLL` 在次线程里正常）。
+  错误码出自 VxKex 侧的 `AddDllDirectory` / `LoadLibrary` 路径（`kxbase.dll` 自己的 `Ext_AddDllDirectory` 只可能返回 267/8），需要 VxKex 那边的路径构造才能定位，本包这边只能记录。
 
 ### 包侧的两个发现（本轮新查出，都不在报告里）
 
 - **`cv2` 整包缺失**：`opencv-python` 与 `opencv_python_headless` 的 RECORD 都列着 `cv2/…`（各 42 条），树里却只有两个 `.dist-info`，`Lib\site-packages\cv2` 根本不存在；`uv pip install` 于是判定"已安装"（`Checked 1 package`）而什么都不补。成因是这几个 opencv 发行包共享同一批路径，卸掉其中一个（§8 那轮删过 `opencv-contrib-python`）时把共享载荷一起带走了。修法：`uv pip install --reinstall`（两棵树各装那两个包），`import cv2` 恢复到 5.1.0，连带 6 个依赖 cv2 的包（albumentations / albucore / easyocr / camelot_py / pdf2docx / rapidocr_onnxruntime）。
 - **WinError 127（`ERROR_PROC_NOT_FOUND`）家族**：`sklearn/_distributor_init.py` 用 `WinDLL(<sklearn>\.libs\msvcp140.dll)` 按**绝对路径**自己加载那份 vendored CRT；那一份（652 KB，较新的 VS 运行时）静态导入 `KERNEL32!CreateFile2`、`CopyFile2`、`GetSystemTimePreciseAsFileTime`，裸 Win7 没有 → 加载器直接 127，任何 hook 都还没参与。同类的文件在 3.12 树里共 **91 个**，涉及 37 个函数，出现最多的三组是 `WaitOnAddress` / `WakeByAddressSingle` / `WakeByAddressAll`（各 43–47 个文件）、`GetSystemTimePreciseAsFileTime`（28）、`CreateFile2`（20）。`kxbase.dll` 把这些全都实现了，所以修法就是门禁已有的静态重定向。真机实测：只改 `sklearn/.libs/msvcp140.dll` 一个文件，`import sklearn` 立刻通过（sklearn 1.10.0 + scipy 1.18.1）。`build_pack` 第 6 步新增 `redirect_site_pe()`：扫 site-packages 的 PE 文件，把落在系统 DLL 上的 Win7 缺失导入逐个指到 `kxbase.dll`（或 `fixers.OWN_IMPL_FUNCS` 的自研实现，优先于 KxBase），幂等——改完的导入名指向确实导出该函数的 DLL，第二轮扫描没有可做项。
   门禁原先把这些文件判为"运行时层覆盖"，这对**加载器拉进来**的模块成立；不成立的是上面这种"包自己按绝对路径打开"的副本，以及 vendored 副本里直接点名系统 Win8+ 函数的导入。
+- **静态重定向改用"整描述符换名"优先（本轮）。** 第一版把每个缺失导入都做 donor 交换，结果 `api-ms-win-*` 那一批全都失败（164 / 161 条无目标导入）：这些名字在裸 Win7 上**没有文件**，加载器是在**找 DLL** 时就失败，而不是找函数，donor 技巧（就地改写函数名）无从下手；另外 `pick_donor` 的候选表只覆盖 kernel32/user32 等真系统 DLL，api-set 名字一条都匹配不上。改成按导入描述符分组、**优先整描述符换名**（`fixers.find_kx_retarget` + `IATPatcher.retarget_dll`：把描述符的 DLL 名就地换成 Kx 实现，要求目标导出覆盖该描述符里的每一个名字），只有真系统 DLL 才走 donor 交换，并把 `pick_donor` 的候选来源扩成"目标 OS 上源 DLL 真实导出的名字"（`baseline[dll]`，取最短且放得下的那个）。
+  结果：第一版 **164 / 161** 条 → 换成整描述符优先后 **14 / 14**（实修 39 / 35 个文件）→ 再补 `InterlockedIncrement`/`InterlockedDecrement` 的自实现与 `_find_import` 的多描述符修正后 **0 / 0**。`scan_tree` 两棵树 `missing=0 errors=0`、`verify` 0 哈希问题。整描述符换名不需要新节，顺带绕开了"头里没有加节空位"这一类失败。
+  剩下两条：casadi 的 `libcasadi.dll` 与 `std-e414687e…dll` 头里没有加节空位（`commit()` 在写盘前抛 `PatchError`，文件不动），真机 `import casadi` 3.8.2 正常，不阻塞。
 
 ### 真机复验（2026-12-21，AZUSA-PC：Win7 SP1 6.1.7601、i7-12700 20 逻辑核、64 GB、系统装有 VxKex）
 
-传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机一致后才解压使用；0.2.2 的改动改用**逐文件哈希差集**（143 / 304 个文件，各打一个 zip）就地升级，升级后两棵树的 `pywin7gate verify` 都是 0 hash problems（4444 / 3918 条），与构建机条数一致。
+传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机一致后才解压使用；0.2.2 的改动用**逐文件哈希差集**就地升级（今天这一轮是 669 / 960 个文件，各打一个 zip；上一轮是 143 / 304）。落地后两棵树的 `pywin7gate verify` 都是 0 hash problems（4446 / 3920 条），与构建机条数一致。
 
 | 项 | 0.2.1 的真机结果 | 0.2.2 的真机结果 |
 |---|---|---|
@@ -49,24 +72,32 @@
 | §5.1 `test_math`/`test_ctypes`（3.12） | 串行与 `-j2` 一致且都 SUCCESS | 无变化 |
 | **W7-04 环境变量 Unicode** | 逐字符定位到随包 UCRT | **PASS**（两棵树，无一处偏差） |
 | **W7-06 Unicode 路径 venv** | Greek 通过；Emoji 与 `\\?\` 目标路径失败 | **四种路径 venv 全通过**（3.12 的 Emoji 也好了） |
-| W7-02（3.15 栈保护） | `Fatal Python error: Aborted` | 仍 abort —— 见下 |
-| `test_external_inspection` | 与 Win11 同因 | 归入上游/测试跑器 |
+| W7-02（3.15 栈保护） | `Fatal Python error: Aborted` | **PASS**：`_testinternalcapi` 探针与 `regrtest test_capi` 两条都过；官方原版入口同样通过 |
+| `test_external_inspection` | 与 Win11 同因 | 归入上游/测试跑器（3.15 上是 harness control，`-m test` 与 `-m unittest` 都失败） |
+| 探针 FAIL 计数 | 3.12 = 1、3.15 = 7 | **3.12 = 0、3.15 = 3**（剩下的是两条 harness control 与 `S5.1 test_ctypes`） |
 
-**W7-02 仍未闭环（3.15，真机）。** 已排除的变量：两种 UCRT（14393 / 10240）、`-S -E`、`PYW7HOOK=0` 都同样 abort，`test_capi` 同样 abort。已确认修掉的部分：KxBase 报的区间不含当前栈指针（`0x160000..0x440000` 对栈指针 `0x1849998`），换成自实现后在真机量到 `low=0x492280 / high=0x4C0000 / sp=0x4BEAA0`，区间确实包住栈指针，语义与真 API 一致（`StackBase − 取整后的保留量`）。另外 CPython 自己的三个内部读数两台机器完全相同（`get_stack_margin()=16384`、`get_recursion_depth()=1`、`get_c_recursion_remaining()=9000`），所以递归预算不是差异来源。拿上游对照这条路走不通：**官方 `python-3.15.3-amd64.exe` 在 Win7 上直接被 launch condition 挡住**（`exit=1`，日志里只有变量表、没有 MSI 计划），真机上装不出原生 3.15。下一步需要 CRT 断言文本：`ucrtbase` 不导出 `_CrtSetReportMode`（本机与真机都核实过），所以要调试器或另找上报通道。
+**W7-02 已闭环（3.15，真机）。** 上面"修复"段的第二步是它的收尾：把四个启动器的栈保留提到 8 MB 后，真机上 `test_capi` 从 `rc=3`（`Fatal Python error: Aborted`）变成 `Tests result: SUCCESS`，而且**官方原版入口 `python315.exe.pyw7orig` 同样通过**——也就是说这条缺陷从头到尾在 CPython 自己的用例算术里，我们这边要做的是把栈顶抬到回绕点之上。此前排除过的变量（两种 UCRT、`-S -E`、`PYW7HOOK=0`）与三个内部读数（`get_stack_margin()=16384`、`get_recursion_depth()=1`、`get_c_recursion_remaining()=9000`）都保持不变，说明它们本来就不是原因。官方 `python-3.15.3-amd64.exe` 在 Win7 上被 launch condition 挡住（`exit=1`，日志里只有变量表、没有 MSI 计划）这条路没走通，但对照不需要它：树里保留的 `.pyw7orig` 就是官方入口本体。
 
 **3.12 的 `test_capi`**：探针那次报过 `Windows fatal exception: access violation`（`importlib._bootstrap_external._fill_cache`）；单独连跑三次都是 `Tests result: SUCCESS`（4.4 秒 / 677 项），记为偶发，完整回归里再看。
 
 **`activate.bat`**：本轮 site-patch 解决 `&`；真机上 `%`、`^` 路径仍然失败，官方 CPython 同样失败（cmd.exe 的限制），探针已把这两种记为基线事实而不是缺陷。
+### 第三方与发行包检查（真机，本轮）
+
+- **`pip check`**：两棵树 `No broken requirements found`。
+- **功能冒烟（真调用）**：3.12 → 3 个 FAIL，全是**包自身 API 漂移**（`torchaudio.synchronous_data`、`casadi.opti`→`Opti`、`acoular` 的 trait 类型校验）；3.15 → 10 个 FAIL，除同样那 3 个之外是 7 个**没有 cp315 wheel** 的包（`open3d` / `faiss` / `ctranslate2` / `chromadb` / `cvxpy` / `onnxruntime` / `pyaudio`），属已记录的 3.15 缺口。
+- **新增包导入**：3.12 = 39/40（`pyads` 缺 Beckhoff DLL）；3.15 = 37/40（另加 `cantera`、`roslibpy`）。
+- **逐个导入每一个已安装发行包**：3.12 = **1029 个包 / 9 个有问题 / 0 卡住**（上一轮是 65 个），3.15 = **975 / 6 / 0**（上一轮是 36 个）。这 9 / 6 个里没有一个是 Win7 适配缺陷：7 个是跑器把带标签的模块文件名当成模块名（`pyodbc.cp312-win_amd64`、`ujson…` 之类），1 个是缺依赖（`adbc_driver_duckdb` 要 `adbc_driver_manager`），1 个是 POSIX 专用（`ptyprocess` 要 `fcntl`）。
+
 ### 完整标准库回归（真机，0.2.2：`python -I -m test -j2 --timeout=180 -w`）
 
 | 树 | 测试数 | 失败 | 跳过 | 失败文件 | 报告附录 A 的同类基线 |
 |---|---|---|---|---|---|
-| 3.12（启动器提示修复后复测） | 41,282 | 63 | 2,825 | **9** | 24 个文件 |
-| 3.15 | 48,922 | 68 | 3,799 | **19** | 25 个文件 |
+| 3.12 | 41,282 | 63 | 2,824 | **9** | 24 个文件 |
+| 3.15 | 50,488 | 22 | 4,137 | **12** | 25 个文件 |
 
 **3.12 从 24 降到 9。** 消失的：`test_call` / `test_descr` / `test_isinstance`（就是 W7-01 那三项）、`test_calendar`、`test_cmd_line`、`test_cmd_line_script`、`test_compileall`、`test_httpservers`、`test_import`、`test_io`、`test_logging`、`test_posix`、`test_ssl`、`test_strptime`、`test_time`、`test_warnings`、`test.test_pydoc.test_pydoc`。仍在的 9 个：`test_bz2`、`test_importlib`、`test_ntpath`、`test_os`、`test_shutil`、`test_site`、`test_venv`、`test_winconsoleio`、`test_zoneinfo`（其中 `test_bz2`、`test_shutil` 是外部命令缺件，见下）。
 
-**3.15 从 25 降到 19。** 消失的：`test_argparse`、`test_cmd_line`、`test_cmd_line_script`、`test_compileall`、`test_idle`（W7-07 的 IDLE 一项）、`test_import`、`test_logging`、`test_repl`、`test_runpy`、`test_subprocess`。仍在的：`test_capi`（= W7-02，未闭环）、`test_ctypes`、`test_external_inspection`、`test_importlib`、`test_inspect.test_inspect`、`test_io.test_winconsoleio`、`test_locale`、`test_math`、`test_ntpath`、`test_os.test_windows`、`test_pydoc.test_pydoc`、`test_profiling`、`test_site`、`test_venv`、`test_warnings`。
+**3.15 从 25 降到 12。** 这一轮消失的：`test_capi`（= W7-02，见上）、`test_inspect.test_inspect`、`test_math`、`test_pydoc.test_pydoc`、`test_warnings`，以及更早那轮的 `test_argparse`、`test_cmd_line`、`test_cmd_line_script`、`test_compileall`、`test_idle`（W7-07 的 IDLE 一项）、`test_import`、`test_logging`、`test_repl`、`test_runpy`、`test_subprocess`。仍在的 12 个：`test_bz2`、`test_ctypes`（= 上面那条 `WinError 206`）、`test_external_inspection`、`test_importlib`、`test_io.test_winconsoleio`、`test_locale`、`test_ntpath`、`test_os.test_windows`、`test_profiling`、`test_shutil`、`test_site`、`test_venv`。
 
 两个"新增"的失败文件都不是缺陷：
 

@@ -94,8 +94,8 @@ from pywin7gate import __version__ as PYW7_VERSION        # noqa: E402
 from pywin7gate import fixers, gate, shims as shimod            # noqa: E402
 from pywin7gate import pe as pemod                          # noqa: E402
 from pywin7gate.iatpatch import (IATPatcher, PatchError,      # noqa: E402
-                                 is_patched, restore as iat_restore,
-                                 sha256_of)
+                                 is_patched, pick_donor,
+                                 restore as iat_restore, sha256_of)
 
 KB_DIR = os.path.join(PYW7, "assets", "kb2999226", "amd64")
 KEX_REL = os.path.join(PYW7, "third_party", "vxkex")
@@ -664,6 +664,18 @@ def redirect_site_pe(tree, sp, actions, dry_run, log):
     (`fixers.OWN_IMPL_FUNCS`, which wins over KxBase).  Idempotent: after the
     redirect the import names a DLL that exports the function, so a second pass
     finds nothing to do.
+
+    Two techniques, chosen per import descriptor:
+
+      * an ``api-ms-win-*`` name has no file on bare Win7 (or exists without the
+        function), so the loader fails on the DLL rather than the function --
+        substitute the whole descriptor with a Kx dll that covers every name
+        (`fixers.find_kx_retarget` + `IATPatcher.retarget_dll`).  No new section
+        and no donor name, so it also works for files with no header slack.
+      * a real system DLL (kernel32 & friends) does exist, so move the single
+        by-name import to the Kx implementation and let the loader resolve a
+        donor in place (`pick_donor`, which falls back to whatever the source
+        DLL exports on the target OS).
     """
     baseline = pemod.load_baseline("6.1.7600")
     kx_index = fixers.build_kx_index(tree)
@@ -677,6 +689,14 @@ def redirect_site_pe(tree, sp, actions, dry_run, log):
         if parent not in indexes:
             indexes[parent] = pemod.ExtraDllIndex([tree, sp, parent])
         return indexes[parent]
+
+    def target_of(dll, func):
+        return own.get(func.lower()) or \
+            fixers.find_kx_target(dll, func, kx_index)
+
+    def is_api_set(dll):
+        low = dll.lower()
+        return low.startswith("api-ms-win-") or low.startswith("ext-ms-win-")
 
     patched, unresolvable, noslack = 0, [], []
     for root, dirs, files in os.walk(sp):
@@ -696,20 +716,47 @@ def redirect_site_pe(tree, sp, actions, dry_run, log):
                        if is_system_import(m["dll"])]
             if not missing:
                 continue
+            # One descriptor per source DLL: a whole-descriptor substitution is
+            # queued once, and the per-function fallback sees every name of it.
+            by_dll = {}
+            for m in missing:
+                by_dll.setdefault(m["dll"], []).append(m)
             patcher = IATPatcher(path)
             jobs = []
-            for m in missing:
-                target = own.get(m["func"].lower()) or \
-                    fixers.find_kx_target(m["dll"], m["func"], kx_index)
-                if not target:
-                    unresolvable.append("%s!%s" % (m["dll"], m["func"]))
-                    continue
-                try:
-                    patcher.redirect(m["dll"], m["func"], target)
-                except PatchError as exc:
-                    unresolvable.append("%s!%s (%s)" % (m["dll"], m["func"], exc))
-                    continue
-                jobs.append("%s!%s->%s" % (m["dll"], m["func"], target))
+            for src, items in by_dll.items():
+                funcs = [m["func"] for m in items]
+                if is_api_set(src):
+                    # The api-set name has no file on bare Win7 (or exists
+                    # without the function), so the loader fails on the *DLL*,
+                    # not on the function -- the donor technique cannot help
+                    # there.  Point the whole descriptor at the Kx dll that
+                    # covers every imported name: no new section, no donor name,
+                    # and the names keep their original casing.
+                    re_target = fixers.find_kx_retarget(src, funcs, kx_index,
+                                                        baseline)
+                    if re_target:
+                        try:
+                            patcher.retarget_dll(src, re_target,
+                                                kx_index[re_target])
+                        except PatchError as exc:
+                            unresolvable.append("%s (%s)" % (src, exc))
+                            continue
+                        jobs.append("retarget %s -> %s" % (src, re_target))
+                        continue
+                for m in items:
+                    target = target_of(src, m["func"])
+                    if not target:
+                        unresolvable.append("%s!%s" % (src, m["func"]))
+                        continue
+                    try:
+                        patcher.redirect(src, m["func"], target,
+                                         donor=pick_donor(
+                                             src, m["func"],
+                                             baseline.get(src.lower(), ())))
+                    except PatchError as exc:
+                        unresolvable.append("%s!%s (%s)" % (src, m["func"], exc))
+                        continue
+                    jobs.append("%s!%s->%s" % (src, m["func"], target))
             if not jobs:
                 continue
             if dry_run:

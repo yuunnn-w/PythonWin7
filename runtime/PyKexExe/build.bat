@@ -15,13 +15,17 @@ if not exist "%VCVARS%" (
 call "%VCVARS%" >nul
 if errorlevel 1 exit /b 1
 
-rem /STACK:3000000 -- the PE stack reserve must match what official python.exe
-rem declares (2,000,000 bytes on CPython 3.12, 3,000,000 on 3.15).  The MSVC
-rem default is 1 MB, and CPython decides "is there room for another C frame?"
-rem from the stack limits: with 1 MB the deep-recursion tests (test_call
-rem test_super_deep, test_descr, test_isinstance) die with STATUS_STACK_OVERFLOW.
+rem /STACK -- the PE stack reserve decides where the loader puts the main
+rem thread's stack, and CPython decides "is there room for another C frame?"
+rem from the stack limits: with the MSVC default of 1 MB the deep-recursion
+rem tests die with STATUS_STACK_OVERFLOW (W7-01), so 3,000,000 -- the larger
+rem of the two official values -- was the first fix.  8 MB also satisfies
+rem CPython 3.15's test_threadstate_set_stack_protection(), which builds a fake
+rem stack 7,654,321 bytes below the stack pointer; on Windows 7 the loader puts
+rem the stack just above a low-loaded image (top ~5 MB at a 3 MB reserve), so
+rem the subtraction wraps below address 0 (W7-02).  See PyKexLdr/build.bat.
 set CFLAGS=/nologo /O1 /GS- /W3 /D_UNICODE /DUNICODE /DWIN32_LEAN_AND_MEAN
-set LFLAGS=/nologo /NODEFAULTLIB /MACHINE:X64 kernel32.lib /STACK:3000000
+set LFLAGS=/nologo /NODEFAULTLIB /MACHINE:X64 kernel32.lib /STACK:8388608
 
 echo --- building PyKexExe.exe ^(console^) ---
 cl %CFLAGS% PyKexExe.c /FePyKexExe.exe /link %LFLAGS% /SUBSYSTEM:CONSOLE /ENTRY:PykexEntryPoint || goto :fail
