@@ -20,3 +20,4 @@ build/
 dist/
 .venv/
 wheels/
+/logs/

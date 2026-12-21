@@ -3,6 +3,40 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的组织方式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.2] - 未发布（真机复验轮）
+
+### 修复（待下一次打包生效）
+
+- **venv `activate.bat` 特殊字符（报告 §6.4）**：3.12 的模板里 `set _OLD_VIRTUAL_PROMPT=…` /
+  `set PROMPT=__VENV_PROMPT__…` 未加引号，路径含 `&` 时每次激活都会打印
+  `'b)' 不是内部或外部命令`（激活本身仍成功）。build_pack 第 9 步新增
+  `patch_venv_activate_quoting()`，按 CPython 3.13 的上游写法把这两行改成 `set "K=V"`。
+  本机实测：含 `&` 的路径下 stock 模板报错、加引号后干净；3.15 的模板上游已经加引号，不受影响。
+- **`test_ctypes/test_dllist.py` 大小写（报告 §5.2）**：`ctypes.util.dllist()` 返回的是加载器记下的
+  名字大小写——Win7 上是磁盘上的 `kernel32.dll`，而该用例找的是 `KERNEL32.DLL`，于是在没有任何故障的
+  机器上判失败。新增 `patch_ctypes_dllist_case()` 改成不区分大小写比较（只在 3.15 树里有这个用例；
+  3.12 没有 `ctypes.util.dllist`）。本机对照：Win11 上无论宿主还是本棵树都返回大写，确认这不是我们改出来的。
+
+### 真机复验工具
+
+`tests/win7_probes.py`（见 0.2.1 的"真机复验工具"）新增 `s51`/`s52` 两组：
+`s51` 把报告 §5.1 里"随运行方式变化"的 `test_math`、`test_ctypes` 在串行与 `-j2` 下各跑一遍并比较结论；
+`s52` 采集 §5.2 依赖的基线事实（locale、zoneinfo/tzdata、`os.listdrives/listvolumes/listmounts`、
+`\\.\CON`、`fsutil volume list`）。另外表头现在同时打印 `RtlGetVersion`（真实系统）与
+`sys.getwindowsversion()`（进程视角）——本树进程在 VxKex 下会把视角报成 **6.2.9200（Windows 8）**，
+这是 VxKex 的 `WinVerSpoof` 默认值（`KxBase/verspoof.c`，可按程序用 IFEO `KEX_WinVerSpoof` 调整）：
+它正是 `os.getppid()` 走 `Pss*`（W7-05）、IDLE 走 `shcore`（W7-07）这类"以为系统是 Win8+"分支的原因，
+排查时必须把两个视角分开看。
+
+### 本轮实测到的、仍属上游/环境的项目
+
+- 3.15 `test_external_inspection` 在 **Win11 上也失败**（4 例 `test_empty_native_thread_stack` 30 秒
+  busy_retry 超时 + 1 例 `test_future_waiter_has_empty_stack` KeyError）。所以报告 §4 里"外部线程检查"
+  不能只归给 Win7；待真机对照后单列。
+- venv 路径含 `%`、`^` 时 `activate.bat` 失败：官方 CPython 同样失败，属 cmd 限制。
+- `python -m venv "\\?\C:\…"`：只有 3.12 树失败（3.15 与本机 3.14 成功），建完之后手工
+  `ensurepip` 又正常——范围已缩小到 venv 那一次子进程调用，待定位。
+
 ## [0.2.1] - 2026-12-20
 
 包清单对齐到今天的最新版；修掉这轮实测暴露的两个缺陷；按 2026-12-20 的 Win7 真机验收
@@ -81,14 +115,25 @@
 | W7-01（阻断，3.12 栈溢出） | **已修，Win11 可复现已闭环** | 根因：启动器 PE 头的栈保留是 MSVC 默认的 **1,048,576 字节**，而官方 `python312.exe` 声明 2,000,000、`python315.exe` 3,000,000。CPython 的 C 递归保护按栈界算 soft limit，1 MB 下深层 C 递归直接撞到保留区末尾 → `STATUS_STACK_OVERFLOW`。修法：`PyKexLdr`/`PyKexLdrW`/`PyKexExe` 链接加 `/STACK:3000000`（取两版官方值的大者），全树重打包。**在本机 Win11 上 0.2.0 的 3.12 树同样复现 `test_call` / `test_descr` / `test_isinstance` 三项崩溃，换成 3 MB 启动器后三项 `Tests result: SUCCESS`。** |
 | W7-02（阻断，3.15 `test_capi` 断言） | 待真机复验 | 本机 Win11 用同一棵树跑 `_testinternalcapi.test_threadstate_set_stack_protection()` 通过；该路径的栈范围来自 `GetCurrentThreadStackLimits`（本树经 KxBase：`DeallocationStack..StackBase`，与 Windows 语义一致）。1 MB→3 MB 的栈修复同时把 `hardware_stack_limits` 的范围改成 3 MB，很可能一并消除 Win7 上的断言；若仍复现，下一处要看 KxBase 的 `SetThreadStackGuarantee` 返回值。 |
 | W7-03（高，启动器删 PYTHONPATH/PYTHONHOME/PYTHONSTARTUP） | **已修** | `PyKexLdr.c`、`PyKexExe.c`、`sitecustomize.py` 三处不再无条件清除，默认按 CPython 语义透传；`PYW7_HERMETIC=1` 恢复旧行为。`tests/test_isolation.py` 的 I6/I6b/I7/I7b 相应改写，两棵树 13/13 通过。 |
-| W7-04（高，环境变量 Unicode 变 `?`） | 待真机定位 | 本机不可复现：经 `python.exe`→子进程链路，emoji/希腊文在 `os.environ` 与子进程里都完整保留。KxBase 的 `GetEnvironmentStringsW` 只是 forward 到 `kernel32`，不是它。真机上需用 `PYW7DEBUG=1` 对比 `GetEnvironmentStringsW` 与 `os.environ` 定位（更像 KexDll 的子进程环境块复制路径）。 |
+| W7-04（高，环境变量 Unicode 变 `?`） | 待真机定位（探针已就位） | 本机不可复现：经 `python.exe`→子进程链路，emoji/希腊文在 `os.environ` 与子进程里都完整保留。KxBase 的 `GetEnvironmentStringsW` 只是 forward 到 `kernel32`，不是它。新增的 `tests/win7_probes.py` w704 会在同一个进程里并列打印 `os.environ`、`GetEnvironmentVariableW`、CRT `_wgetenv` 与原始环境块（`GetEnvironmentStringsW` 整段），并打印进程实际加载的 `ucrtbase.dll` 与 `python3XX.dll` 路径——Win11 上三者一致且用的是 System32 的 ucrtbase。真机上若只有 `os.environ`/`_wgetenv` 损坏而原始块完好，方向就是报告 §5.1 提到的两种 ucrtbase（包内 vs 系统 VxKex/KxCrt 模拟）之争，而不是启动器。 |
 | W7-05（中，3.12 `os.getppid()` WinError 50） | **已修** | CPython 3.12 的 `win32_getppid` 用 `PssCaptureSnapshot`/`PssQuerySnapshot`/`PssFreeSnapshot`（Win8.1+），本树原先把 `KERNEL32.dll!Pss*` 静态重定向到 `kxbase.dll`，而 VxKex 这三个是返回 `ERROR_NOT_SUPPORTED` 的桩 → WinError 50（3.15 改用 `NtQueryInformationProcess` 所以正常）。修法：`runtime/PyKexShim/PyKexShim.c` 实现这三个函数（`NtQueryInformationProcess(ProcessBasicInformation)` 填 `PSS_PROCESS_INFORMATION` 的 `ProcessId`@28 / `ParentProcessId`@32，字段是 DWORD 不是 ULONG_PTR，按 um/processsnapshot.h 对齐），`fixers.OWN_IMPL_FUNCS` 让门禁优先把这三个函数重定向到 `pykexshim.dll`（两个模式都把它拷进树根）；`python312.dll`/`python315.dll` 从 `.pyw7bak` 还原后重新打补丁。**Win11 实测 `os.getppid()` 返回正确父 PID。** |
 | W7-06（中，3.12 Unicode 路径 venv 失败） | 部分处理 | 与 W7-04 同源（venv 子进程）。本轮试过把 3.12 的 `Lib/venv/scripts/nt/python.exe` 也换成我们的启动器以统一 3 MB 栈，但实测会让新 venv 的 `ensurepip` 失败（`platformdirs` 的注册表查询抛 `FileNotFoundError`，官方 stub 不会），已回退——3.12 继续用官方 stub（其栈仍是 1 MB，venv 里的深层递归暂不保证）。 |
 | W7-07（中，3.15 外部检查/采样/idle DPI） | 部分修复 | `shcore` 在本树重定向表里映射到 `kxuser`（KxUser 实现了 `GetProcessDpiAwareness`）；idle 的 HiDPI 测试直接 `ctypes.OleDLL('shcore')`，Win7 没有这个文件 → build_pack 新增第 9 步的 site-patch，让该测试在 shcore 缺失时 `skipTest`（3.15 已打；3.12 的 idlelib 没有这个测试）。外部线程检查超时、CPU 采样未命中 `cpu_active_worker` 仍待真机调试。 |
-| W7-08（中，原版 `python3XX.exe` 崩溃） | **已处理** | build_pack 第 7 步把原版 `python3XX.exe`/`pythonw3XX.exe` 移入 `Lib\pyw7bak\`（两棵树都已移动），对外只承诺启动器入口；`tests/test_win7_tree.py` 的 "real entry" 诊断改去 `Lib\pyw7bak\` 找，readme.rst 同步说明。 |
+| W7-08（中，原版 `python3XX.exe` 崩溃） | **已处理** | build_pack 第 7 步把树根的 `python3XX.exe`/`pythonw3XX.exe` 原地改名为 `*.exe.pyw7orig`（保持在 `python3XX.dll` 旁边——早先移到 `Lib\pyw7bak\` 会让它找不到同目录的 DLL 而报 0xC0000135），对外只承诺启动器入口；`tests/test_win7_tree.py` 的 "real entry" 诊断改去 `.pyw7orig` 找，默认 `--entries stub`，readme.rst 同步说明。 |
 | §6.5.1 readme.rst | **已修** | 两棵树根目录的 `readme.rst` 原本是第三方 WMI 包的说明，已替换为 PythonWin7 自身的入口/开关/校验说明。 |
 | §6.5.2 3.12 清单 actions 为空 | 说明 | `pywin7-pack-manifest.json` 的 `actions` 两棵树分别是 486 / 418 条（每条带 SHA-256）；报告看到的空 `actions` 是 site-packages 门禁清单里"本来就没问题、无需动作"的条目（`actions: []` 属正常）。 |
 | §8 包审计 | 部分处理 | 见上面"包清单"：删 autogen 族 / acoustics / 3.15 的 chromadb 及其依赖，补 asyncssh、3.15 的 grpcio-tools；报告 §8.3 的 35 个候选中**一个都没有加**，已整理进 `docs/packages.md` 的"0.2.1 候选"一节等审阅。报告点名的 `mcp_use 1.7.0`（与 mcp 2.x 不兼容，import 失败）、`weasyprint`（缺 GObject）、`mpi4py`（缺 MPI 运行时）属"装上但不可用/缺原生组件"，需要决定删还是补原生运行时。 |
+
+### 真机复验工具（本轮新增）
+
+- `tests/win7_probes.py`：按报告的编号逐条做"取证"探针（W7-01…W7-08 + §5.1 串并行稳定性 + §5.2 基线事实）。
+  与验收套件的分工不同：套件判"这棵树好不好"，探针回答"报告里那条在真机上到底发生了什么"——
+  打印 PE 栈保留值、进程实际可用的栈区间、原始环境块与 `os.environ`/`GetEnvironmentVariableW`/`_wgetenv`
+  的并列结果、venv 在希腊文/Emoji/Shell 元字符路径下的分段失败点（创建 / `--without-pip` / `ensurepip -v`）、
+  以及 `test_idle` / `test_external_inspection` / `test_profiling` 的原始 regrtest 输出。
+  只用标准库，开发机与真机同一份脚本；`--report` 输出 UTF-8 文件（Win7 控制台是 cp936）。
+- `tools/win7_check.bat <树>`：真机上一条命令跑完 探针 + 隔离套件 + 验收套件，报告统一落到 `logs/`；
+  驱动解释器按 `%PYW7_TEST_PY%` → `py -3` 选择，不会用被测树自己。
 
 ### 验收（开发机，Win11 26300）
 

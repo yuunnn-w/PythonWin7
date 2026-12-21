@@ -117,9 +117,10 @@ rem *.pyw7bak 备份保留）
 ```text
 Python315\
 ├─ python.exe / pythonw.exe              ← PyKexLdr 变体（free-threaded 树里还有 python3.15t.exe / pythonw3.15t.exe）
-├─ python315.exe / pythonw315.exe       ← 真解释器（改名）
+├─ python315.exe.pyw7orig / pythonw315.exe.pyw7orig ← 未改动的官方入口，只作诊断（直接跑缺引导层）
 ├─ python315.dll                       ← 引导 IAT 已补丁（+.pyw7bak 备份）
 ├─ PyKexBoot.dll / KexDll.dll / KxBase.dll + 11 个 Kx*.dll
+├─ PyKexShim.dll                        ← VxKex 只有桩的 Win8+ 函数的自研实现（Pss* 等）
 ├─ PyKexExe.exe / PyKexExeW.exe          ← shim stub 母本（供后续装包转换用）
 ├─ ucrtbase.dll + 23 个 api-ms-win-*.dll（KB2999226 官方件）
 ├─ msvcp140*.dll ×3（vcruntime140*.dll 等官方原有件不动）

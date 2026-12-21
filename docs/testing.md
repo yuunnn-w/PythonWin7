@@ -127,13 +127,22 @@ cd third_party && sha256sum -c SHA256SUMS.txt
 
 ## 真机复验门槛（2026-12-20 验收报告 §7）
 
-修复 W7-01 起，发布前在 Win7 真机上至少跑下面这些；开发机（Win11）能复现的会先在这里过一遍：
+修复 W7-01 起，发布前在 Win7 真机上至少跑下面这些；开发机（Win11）能复现的会先在这里过一遍。
+一条命令跑完三件事（缺陷探针 + 隔离套件 + 验收套件），报告写到 `logs/`：
+
+```bat
+set PYW7_TEST_PY=<真机上已有的、不属于被测树的解释器>
+tools\win7_check.bat <树目录>
+```
 
 | 门槛 | 命令（在树的上一级目录） | 通过判据 |
 |---|---|---|
-| 3.12 深 C 递归（W7-01） | `Python312\python.exe -m test -q test_call test_descr test_isinstance` | 三者都是 `Tests result: SUCCESS`，不得出现 0xC00000FD |
+| 3.12 深 C 递归（W7-01） | `Python312\python.exe -m test -q test_call test_descr test_isinstance` | 这一次调用输出 `Tests result: SUCCESS`，不得出现 0xC00000FD；桩的 PE 栈保留 ≥3 MB（`tests\win7_probes.py` 的 w701 直接打印两处数值） |
 | 3.15 栈保护（W7-02） | `Python315\python.exe -c "import _testinternalcapi as t; t.test_threadstate_set_stack_protection()"` | 退出码 0，无 CRT 断言弹窗 |
 | 环境变量透传（W7-03） | `set PYTHONPATH=<某目录> && Python312\python.exe -c "import os,sys;print(os.environ.get('PYTHONPATH'), sys.path[0])"` | 变量值原样可见；`PYW7_HERMETIC=1` 时才被清掉（`tests/test_isolation.py` 的 I6/I6b/I7/I7b 自动化了这几条） |
-| getppid（W7-05） | `Python312\python.exe -c "import os; print(os.getppid())"` | 打印父进程 PID；当前 3.12 仍是 WinError 50（修法见 CHANGELOG，待实现） |
-| Unicode venv（W7-06） | 在含希腊文/emoji 的路径下 `Python312\python.exe -m venv <路径>` | `ensurepip` 成功 |
-| 全量套件 | `tests	est_isolation.py --tree <树>`、`tests	est_win7_tree.py --tree <树>` | 13/13、22 passed/0 failed/1 skipped |
+| getppid（W7-05） | `Python312\python.exe -c "import os; print(os.getppid())"` | 打印真实父进程 PID（0.2.1 起由 `PyKexShim.dll` 实现 `Pss*`，w705 还做一层嵌套进程核对） |
+| Unicode 环境变量（W7-04） | `tests\win7_probes.py --only w704` | `os.environ` 与 `GetEnvironmentVariableW`、`_wgetenv` 三者一致；不一致时探针会把原始环境块整段打出来，用来定位是复制环节还是 UCRT 读取环节 |
+| Unicode venv（W7-06） | 在含希腊文/emoji 的路径下 `Python312\python.exe -m venv <路径>` | `ensurepip` 成功；失败时 w706 会分别跑 `--without-pip` 与 `ensurepip -v` 给出断点 |
+| idlelib HiDPI（W7-07） | `Python315\python.exe -m test -q test_idle` | `test_fix_win_hidpi` 不再因缺 `shcore` 失败（0.2.1 起该用例在无 shcore 时 skip） |
+| 全量套件 | `tests\test_isolation.py --tree <树>`、`tests\test_win7_tree.py --tree <树>` | 两套都是 13 passed / 0 failed（默认只驱动交付入口 `python.exe`；`--entries stub,real` 时 real 列按 `*.exe.pyw7orig` 计） |
+

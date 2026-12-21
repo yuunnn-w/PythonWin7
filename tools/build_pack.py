@@ -663,6 +663,60 @@ def patch_idle_hidpi(tree, actions, dry_run, log):
     log("  idlelib HiDPI test now skips when shcore.dll is missing")
 
 
+def patch_venv_activate_quoting(tree, actions, dry_run, log):
+    """3.12's venv activate.bat assigns PROMPT without quotes, so activating a
+    venv whose path contains `&` prints "'b)' is not recognized ..." every time
+    (acceptance report §6.4).  CPython 3.13 quotes the two assignments; this
+    backports exactly that form."""
+    path = os.path.join(tree, "Lib", "venv", "scripts", "nt", "activate.bat")
+    if not os.path.isfile(path):
+        return
+    src = open(path, encoding="utf-8", newline="").read()
+    old = ('set _OLD_VIRTUAL_PROMPT=%PROMPT%\r\n'
+           'set PROMPT=__VENV_PROMPT__%PROMPT%\r\n')
+    new = ('set "_OLD_VIRTUAL_PROMPT=%PROMPT%"\r\n'
+           'set "PROMPT=__VENV_PROMPT__%PROMPT%"\r\n')
+    if new in src:
+        return
+    if old not in src:
+        log("  venv activate.bat: pattern not found; skipped")
+        return
+    if not dry_run:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(src.replace(old, new, 1))
+        actions.append({"action": "site-patch",
+                        "file": os.path.relpath(path, tree)})
+    log("  venv activate.bat: PROMPT assignments quoted (3.13 form)")
+
+
+def patch_ctypes_dllist_case(tree, actions, dry_run, log):
+    """ctypes.util.dllist() reports module names with the case the loader has,
+    which on Windows 7 is the on-disk "kernel32.dll"; 3.15's test_dllist looks
+    for "KERNEL32.DLL" and fails although nothing is broken (acceptance report
+    §5.2).  Compare case-insensitively."""
+    path = os.path.join(tree, "Lib", "test", "test_ctypes", "test_dllist.py")
+    if not os.path.isfile(path):
+        return
+    src = open(path, encoding="utf-8").read()
+    marker = "# PythonWin7: the Windows 7 loader reports the on-disk case"
+    if marker in src:
+        return
+    old = ('            any(lib in dll for dll in dlls for lib in KNOWN_LIBRARIES), '
+           'f"loaded={dlls}"')
+    new = ('            # PythonWin7: the Windows 7 loader reports the on-disk case\n'
+           '            any(lib.lower() in dll.lower() for dll in dlls\n'
+           '                for lib in KNOWN_LIBRARIES), f"loaded={dlls}"')
+    if old not in src:
+        log("  test_ctypes/test_dllist.py: pattern not found; skipped")
+        return
+    if not dry_run:
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(src.replace(old, new, 1))
+        actions.append({"action": "site-patch",
+                        "file": os.path.relpath(path, tree)})
+    log("  test_ctypes dllist comparison is now case-insensitive")
+
+
 def patch_jupyterlab_probe(tree, actions, dry_run, log):
     """Site-patch: wrap jupyterlab's node/yarn probes in SetErrorMode so a
     broken Win8+-only node.exe found on PATH (common on machines with
@@ -957,9 +1011,11 @@ def main(argv=None):
     convert_script_shims(tree, actions, args.dry_run, log)
     write_relocation_stamp(tree, actions, args.dry_run, log)
 
-    print("== 9. jupyterlab node-probe popup patch (site-patch)")
+    print("== 9. site-patches (upstream bugs that only bite on Windows 7)")
     patch_jupyterlab_probe(tree, actions, args.dry_run, log)
     patch_idle_hidpi(tree, actions, args.dry_run, log)
+    patch_venv_activate_quoting(tree, actions, args.dry_run, log)
+    patch_ctypes_dllist_case(tree, actions, args.dry_run, log)
 
     print("== 10. write manifest + final rescan")
     if not args.dry_run:
