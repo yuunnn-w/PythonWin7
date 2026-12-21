@@ -341,6 +341,8 @@ PythonWin7\
 | 某包调用 Win8+ API 运行期失败/崩溃 | Kx 实现的上游缺陷（覆盖是语法级的） | 查 `docs/design.md` §5.4 已知列表；如实记录并评估该包替代方案 |
 | 工具（build_pack 等）在已改造树的 python 下跑出旧行为 | 该树 sitecustomize 预装了树内旧版 pywin7gate | 工具已内置模块逐出（强制用仓库代码）；自定义脚本请同样处理或直接换解释器 |
 | 目标机上自己设的 PYTHONPATH 想生效 / 想隔离外来 Python | 默认透明：`PYTHONPATH`/`PYTHONHOME`/`PYTHONSTARTUP` 原样透传（CPython 语义）；隔离只做两件不会误伤的事：把外来安装的 sys.path 条目剔掉、把 PATH 里的外来解释器目录剔除 | 机器级 Python 配置已被污染（例如全局 PYTHONHOME 指向另一个 Python）时设 `PYW7_HERMETIC=1`；调试期可用 `PYW7ISOLATE=0` 关掉进程内清洗 |
+| 环境变量或路径里的中文/希腊文/Emoji 在进程里变成 `?` | 随包 UCRT 10.0.10240 的 `_wenviron` 初始化走系统 ANSI 代码页：`os.environ` 与 `_wgetenv` 的值逐字符等于 cp936 往返结果，而原始环境块（`GetEnvironmentStringsW`）和 `GetEnvironmentVariableW` 完好（真机逐字符实测） | 0.2.2 起随包换成 10.0.14393.2990（`assets/ucrt-10.0.14393/`，真机实测干净），3.12 的 Emoji 路径 venv 与 `\\?\` 目标路径也一并可用 |
+| 深层递归 / 栈保护相关的断言中止（3.15） | KxBase 的 `GetCurrentThreadStackLimits` 报出的区间不含当前栈指针（真机实测），CPython 的递归上限算术拿到错的边界 | 0.2.2 起 `PyKexShim.dll` 自实现该函数（读调用线程 TEB），见 `docs/design.md` §6d |
 
 ## 升级与换版本流程（3.9–3.15+）
 

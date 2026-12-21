@@ -1,25 +1,30 @@
 // ============================================================================
-// PyKexShim.dll -- fallback IAT-redirect target when the VxKex runtime
-// (KxBase.dll) is NOT used.
+// PyKexShim.dll -- the functions this package implements itself, for the two
+// reasons a Win8+ API is either missing on Windows 7 or present there as a
+// stub:
 //
-// Exports the two kernel32 functions that python314.dll / python314t.dll
-// import and that bare Windows 7 lacks:
+//   AddDllDirectory / RemoveDllDirectory  -- Win8+, KxBase has no real
+//          implementation, so the fallback route (no PyKexBoot) uses this
+//          module: AddDllDirectory appends the directory to PATH (the standard
+//          LoadLibrary search then finds it) and returns a non-NULL simulated
+//          cookie; RemoveDllDirectory validates the cookie and returns TRUE,
+//          leaving PATH entries in place (documented limitation).
+//   PssCaptureSnapshot / PssQuerySnapshot / PssFreeSnapshot -- Win8.1+, KxBase's
+//          versions return ERROR_NOT_SUPPORTED, which surfaced as
+//          os.getppid() -> [WinError 50].  Implemented with
+//          NtQueryInformationProcess (see below).
+//   GetCurrentThreadStackLimits -- Win8+, KxBase's TEB-based pair does not
+//          contain the live stack pointer on Windows 7, which broke CPython's
+//          recursion-limit arithmetic (W7-02).  Implemented from the calling
+//          thread's own TEB (see below).
 //
-//   AddDllDirectory     -- Win8+.  Here: appends the directory to the PATH
-//                          environment variable (standard LoadLibrary search
-//                          picks it up from there) and returns a non-NULL
-//                          simulated cookie.  NULL only on hard failure,
-//                          matching real semantics.
-//   RemoveDllDirectory  -- Win8+.  Here: validates the cookie and returns
-//                          TRUE (PATH entries are left in place; documented
-//                          limitation of the fallback route).
-//
-// The packaging step (build_pack.py) patches the IAT of python314*.dll to
-// import from PyKexShim.dll instead of KxBase.dll when this fallback is
-// selected.  CRT-free, imports kernel32 only.
+// The packaging step (build_pack.py) points the import descriptors at this DLL
+// where these functions are involved (fixers.OWN_IMPL_FUNCS, ahead of the
+// KxBase targets).  CRT-free, imports kernel32 only.
 // ============================================================================
 
 #include <windows.h>
+#include <intrin.h>          // __readgsqword / __readfsdword
 
 // We deliberately provide these kernel32-looking exports ourselves.
 #pragma warning(disable: 4273)
@@ -218,6 +223,61 @@ __declspec(dllexport) ULONG WINAPI PssFreeSnapshot(
     if (SnapshotHandle)
         HeapFree(GetProcessHeap(), 0, SnapshotHandle);
     return ERROR_SUCCESS;
+}
+
+// ---------------------------------------------------------------------------
+// GetCurrentThreadStackLimits (Windows 8+).
+//
+// KxBase implements it as TEB DeallocationStack..StackBase, and on a Windows 7
+// session the numbers that comes back (measured on the real machine:
+// low 0x160000, high 0x440000) does NOT contain the running thread's stack
+// pointer (0x1849998).  CPython's hardware_stack_limits() feeds that pair into
+// the recursion-limit arithmetic and its assertions abort -- acceptance report
+// W7-02 (`_testinternalcapi.test_threadstate_set_stack_protection`, and
+// `test_capi` in the same file).  Here we read the calling thread's own TEB and
+// report the committed range, which by construction brackets the current
+// stack pointer; the top and the base of the *initial* stack are the same two
+// fields on every Windows version, so this needs no Win8 API.
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    void *ExceptionList;          /* 0x00 */
+    void *StackBase;              /* 0x08 */
+    void *StackLimit;             /* 0x10 */
+    void *SubSystemTib;           /* 0x18 */
+    void *FiberData;              /* 0x20 */
+    void *ArbitraryUserPointer;   /* 0x28 */
+    void *Self;                   /* 0x30 */
+} PYKEX_TIB;
+
+static PYKEX_TIB *pykex_teb(void)
+{
+    uintptr_t teb;
+#if defined(_M_X64)
+    teb = (uintptr_t) __readgsqword(0);
+#else
+    teb = (uintptr_t) __readfsdword(0);
+#endif
+    return (PYKEX_TIB *) teb;
+}
+
+__declspec(dllexport) VOID WINAPI GetCurrentThreadStackLimits(
+    ULONG_PTR *LowLimit, ULONG_PTR *HighLimit)
+{
+    PYKEX_TIB *teb = pykex_teb();
+    ULONG_PTR high = (ULONG_PTR) teb->StackBase;
+    ULONG_PTR low = (ULONG_PTR) teb->StackLimit;
+
+    /* StackLimit is the committed base; the guard page below it is not usable,
+       which is what the caller wants.  Never report a range that excludes the
+       live stack pointer. */
+    if (low > high) {
+        ULONG_PTR swap = low;
+        low = high;
+        high = swap;
+    }
+    if (LowLimit) *LowLimit = low;
+    if (HighLimit) *HighLimit = high;
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID reserved)

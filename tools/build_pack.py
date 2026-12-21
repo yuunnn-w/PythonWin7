@@ -18,7 +18,10 @@ interpreter (a second tree, a system Python) will do.  --dry-run is exempt.
 
 Steps performed (each recorded in <tree>\\pywin7-pack-manifest.json):
   1. copy the KB2999226 UCRT file set (ucrtbase.dll + 23 api-ms-*.dll) from
-     assets\\kb2999226\\amd64 into the tree root;
+     assets\\kb2999226\\amd64 into the tree root, then replace ucrtbase.dll with
+     assets\\ucrt-10.0.14393\\ucrtbase.dll -- the 10240 build converts the
+     environment through the ANSI code page and loses what it cannot map (W7-04,
+     measured on the real machine);
   2. copy the VxKex binaries (KexDll.dll + 12 Kx*.dll; KxDw.dll deliberately
      excluded) into the tree root.  Skipped with --no-vxkex (pure-shim
      fallback route);
@@ -872,6 +875,16 @@ def main(argv=None):
                       for p in glob.glob(os.path.join(args.kb_dir, "*.dll")))
     print("   %d files" % len(kb_files))
     copy_set(kb_files, args.kb_dir, tree, actions, args.dry_run, log)
+    # The 10240 ucrtbase builds its wide environment through the ANSI code page,
+    # so every character the code page cannot represent arrives as '?' (W7-04,
+    # measured character by character on the real machine).  Same file set, one
+    # newer UCRT: the 14393 copy Windows Update puts on Win7.  The api-set
+    # forwarders stay the KB2999226 ones -- that combination is what was
+    # verified on the target, and copy_set refreshes on a hash mismatch.
+    ucrt_alt = os.path.join(PYW7, "assets", "ucrt-10.0.14393", "ucrtbase.dll")
+    if os.path.isfile(ucrt_alt):
+        copy_set(["ucrtbase.dll"], os.path.dirname(ucrt_alt), tree,
+                 actions, args.dry_run, log)
 
     if args.no_vxkex:
         print("== 2. --no-vxkex: copy PyKexShim.dll instead of VxKex set")

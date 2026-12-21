@@ -3,39 +3,56 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的组织方式，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [0.2.2] - 未发布（真机复验轮）
+## [0.2.2] - 2026-12-21
 
-### 修复（待下一次打包生效）
+按真机复验报告收尾：把报告里剩下的缺陷修完，并把"上游在 Windows 上的失败"、
+"测试跑器造成的假失败"和"本包的缺陷"分开记。
 
-- **venv `activate.bat` 特殊字符（报告 §6.4）**：3.12 的模板里 `set _OLD_VIRTUAL_PROMPT=…` /
-  `set PROMPT=__VENV_PROMPT__…` 未加引号，路径含 `&` 时每次激活都会打印
-  `'b)' 不是内部或外部命令`（激活本身仍成功）。build_pack 第 9 步新增
-  `patch_venv_activate_quoting()`，按 CPython 3.13 的上游写法把这两行改成 `set "K=V"`。
-  本机实测：含 `&` 的路径下 stock 模板报错、加引号后干净；3.15 的模板上游已经加引号，不受影响。
-- **`test_ctypes/test_dllist.py` 大小写（报告 §5.2）**：`ctypes.util.dllist()` 返回的是加载器记下的
-  名字大小写——Win7 上是磁盘上的 `kernel32.dll`，而该用例找的是 `KERNEL32.DLL`，于是在没有任何故障的
-  机器上判失败。新增 `patch_ctypes_dllist_case()` 改成不区分大小写比较（只在 3.15 树里有这个用例；
-  3.12 没有 `ctypes.util.dllist`）。本机对照：Win11 上无论宿主还是本棵树都返回大写，确认这不是我们改出来的。
+### 修复
+
+- **W7-02（阻断，3.15 `Fatal Python error: Aborted`）根因是 `GetCurrentThreadStackLimits`**。真机上实测：KxBase 版返回的区间是 `0x160000..0x440000`，而当时主线程栈上一个局部变量的地址是 `0x1849998` —— **区间根本不包含当前栈指针**（Win11 上用的是真 API，所以同一个调用通过）。CPython 的 `hardware_stack_limits()` 把这对值喂进递归上限算术，于是断言中止（`_testinternalcapi.test_threadstate_set_stack_protection` 与 `test_capi`）。修法：`PyKexShim.dll` 自实现该函数，读调用线程自己的 TEB（`__readgsqword(0)` → NT_TIB 的 `StackBase`/`StackLimit`），返回已提交区间，构造上必然包住当前栈指针；`fixers.OWN_IMPL_FUNCS` 让它排在 KxBase 之前（与 W7-05 的 `Pss*` 同一机制）。
+- **W7-04（高，环境变量里的 Unicode 变 `?`）根因是随包 UCRT 的环境初始化**。逐字符比对：原始环境块（`GetEnvironmentStringsW`）与 `GetEnvironmentVariableW` 完好，`os.environ` 与 `_wgetenv` 的值逐字符等于 **cp936 往返结果**（`λόγος` 的 ό/ς、`🐉`、`ä`/`ö` 坏，而恰好能映射的 `λγo`、`é`、`ü`、`€` 完好，所以看起来像随机坏字符）。随包的 10240 版 `_wenviron` 初始化走系统 ANSI 代码页，换成 14393 后两棵树都完全一致。
+- **W7-06（中，3.12 路径 venv）**：希腊文路径在 0.2.1 已通过；剩下的**含 Emoji（代理对）路径**与 `\\?\` 目标路径两处失败都随 UCRT 更换消失（`venv create rc=0`，pip 装上）。
+- **venv `activate.bat` 特殊字符（报告 §6.4）**：3.12 的模板里 `set _OLD_VIRTUAL_PROMPT=…` / `set PROMPT=__VENV_PROMPT__…` 未加引号，路径含 `&` 时每次激活都打印 `'b)' 不是内部或外部命令`（激活本身仍成功）。build_pack 第 9 步新增 `patch_venv_activate_quoting()`，按 CPython 3.13 的上游写法改成 `set "K=V"`。本机实测：含 `&` 的路径下 stock 模板报错、加引号后干净；3.15 的模板上游已加引号，不受影响。
+- **`test_ctypes/test_dllist.py` 大小写（报告 §5.2）**：`ctypes.util.dllist()` 返回的是加载器记下的名字大小写——Win7 上是磁盘上的 `kernel32.dll`，而该用例找的是 `KERNEL32.DLL`，于是在没有故障的机器上判失败。新增 `patch_ctypes_dllist_case()` 改成不区分大小写比较（只有 3.15 树有这个用例；3.12 没有 `ctypes.util.dllist`）。本机对照：Win11 上宿主与本棵树都返回大写，确认不是我们改出来的。
+
+### 随包件变化
+
+- **UCRT**：`ucrtbase.dll` 换成 `10.0.14393.2990`（`assets/ucrt-10.0.14393/`，取自真机 System32 的那一份），23 个 api-set 转发件仍用 KB2999226 原件——这个组合就是真机验证通过的那一组。**"取最新"在这里不成立**：本机 Windows SDK 的 10.0.19041 / 10.0.22621 / 10.0.26100 三份 redist 在真机上实测都会重现码页转换（10.0.19041 那份与 VxKex 预构建的 10.0.19041.789 同属一个版号线，实测一个坏一个干净）。证据与来源记在 `assets/ucrt-10.0.14393/README.txt` 与 `docs/design.md §4`。
+- **`PyKexShim.dll`**：新增 `GetCurrentThreadStackLimits` 导出（自实现，见上）。
+- 两棵发布树重新打包，清单哈希同步（`build_pack` 第 1 步与第 9 步）。
+
+### 归入上游 / 测试跑器（不是本包的缺陷）
+
+- **`test_external_inspection`（报告 §4 的"外部线程检查"）**：4 例 `test_empty_native_thread_stack`（30 秒 busy_retry 超时）+ 1 例 `test_future_waiter_has_empty_stack`（KeyError）。根因是该用例要求"外部视图恰好 2 个线程"，而 CPython 自己的测试跑器在 Windows 上会起第三个线程（`WindowsLoadTracker._update_load`）。证据：同一段代码在 `-m test` 下看到 3 个线程，在 `-m unittest` 下 2 个线程且**2 毫秒通过**；换成完全原生的 `python315.dll`（不带任何补丁、不注入引导层）再加 `-I`（不加载 site-packages）也一样失败。功能本身是好的：外部视图能正确认出"Python 栈为空的原生线程"（`status` 标志、帧数、栈顶函数都对），采样分析器/外部调试器这条能力对用户可用。
+- **`test_math` / `test_ctypes` 随运行方式变化（报告 §5.1）**：3.12 树在真机上串行与 `-j2` 结论一致且都 SUCCESS；3.15 树仍需第二轮观察。
+- **venv 路径含 `%` / `^`**：官方 CPython 同样失败，属 cmd 的限制。
+
+### 真机复验（2026-12-21，AZUSA-PC：Win7 SP1 6.1.7601、i7-12700 20 逻辑核、64 GB、系统装有 VxKex）
+
+传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机一致后才解压使用。
+
+| 项 | 0.2.1 的真机结果 | 0.2.2 的处理 |
+|---|---|---|
+| 验收套件（G0-G5+S） | **13/13 全绿**（`scan_tree` `missing=0 errors=0`、门禁 `verify` 4436 条 0 哈希问题、G5 运行时改写与负对照都符合预期） | 重新打包后同样跑一遍 |
+| W7-01 深 C 递归 | 已修并确认：桩的栈保留 3,000,000，`test_call`/`test_descr`/`test_isinstance` → `Tests result: SUCCESS` | 无变化 |
+| W7-03 环境透传 | 已修并确认（含 `PYW7_HERMETIC=1` 开关） | 无变化 |
+| W7-05 `os.getppid()` | 已修并确认（含两层嵌套的父 PID 核对） | 无变化 |
+| W7-07 IDLE HiDPI | 已修并确认（无 `shcore` 时该用例 skip，`test_idle` SUCCESS） | 无变化 |
+| W7-08 入口隔离 | 已修并确认 | 无变化 |
+| §5.1 `test_math`/`test_ctypes`（3.12） | 真机串行与 `-j2` 一致且都 SUCCESS | 无变化 |
+| W7-02 | 真机仍中止 | 本轮修复（自实现栈区间） |
+| W7-04 | 真机逐字符定位到 UCRT | 本轮修复（换 14393） |
+| W7-06 | Greek 通过；Emoji 路径与 `\\?\` 目标路径失败 | 随 UCRT 消失 |
+| §6.4 `activate.bat` | 真机含 `&` 路径有报错行 | 本轮 site-patch |
+| §5.2 `dllist` 大小写 | 3.15 用例在真机判失败 | 本轮 site-patch |
+| `test_external_inspection` | 与 Win11 同因 | 归入上游/跑器 |
 
 ### 真机复验工具
 
-`tests/win7_probes.py`（见 0.2.1 的"真机复验工具"）新增 `s51`/`s52` 两组：
-`s51` 把报告 §5.1 里"随运行方式变化"的 `test_math`、`test_ctypes` 在串行与 `-j2` 下各跑一遍并比较结论；
-`s52` 采集 §5.2 依赖的基线事实（locale、zoneinfo/tzdata、`os.listdrives/listvolumes/listmounts`、
-`\\.\CON`、`fsutil volume list`）。另外表头现在同时打印 `RtlGetVersion`（真实系统）与
-`sys.getwindowsversion()`（进程视角）——本树进程在 VxKex 下会把视角报成 **6.2.9200（Windows 8）**，
-这是 VxKex 的 `WinVerSpoof` 默认值（`KxBase/verspoof.c`，可按程序用 IFEO `KEX_WinVerSpoof` 调整）：
-它正是 `os.getppid()` 走 `Pss*`（W7-05）、IDLE 走 `shcore`（W7-07）这类"以为系统是 Win8+"分支的原因，
-排查时必须把两个视角分开看。
-
-### 本轮实测到的、仍属上游/环境的项目
-
-- 3.15 `test_external_inspection` 在 **Win11 上也失败**（4 例 `test_empty_native_thread_stack` 30 秒
-  busy_retry 超时 + 1 例 `test_future_waiter_has_empty_stack` KeyError）。所以报告 §4 里"外部线程检查"
-  不能只归给 Win7；待真机对照后单列。
-- venv 路径含 `%`、`^` 时 `activate.bat` 失败：官方 CPython 同样失败，属 cmd 限制。
-- `python -m venv "\\?\C:\…"`：只有 3.12 树失败（3.15 与本机 3.14 成功），建完之后手工
-  `ensurepip` 又正常——范围已缩小到 venv 那一次子进程调用，待定位。
+- `tests/win7_probes.py`：按报告编号逐条取证（W7-01…W7-08、§5.1 串并行稳定性、§5.2 基线事实、`dynapi` 动态查询覆盖度）。子进程一律无缓冲输出——被 `abort()` 打死的探针否则会把已经打印的证据一起丢掉（W7-02 第一次就是这样丢掉的）。表头同时打印 `RtlGetVersion`（真实系统）与 `sys.getwindowsversion()`（进程视角）：本树进程在 VxKex 下会把视角报成 **6.2.9200**（`KxBase/verspoof.c` 的 `WinVerSpoof` 默认值，可按程序用 IFEO `KEX_WinVerSpoof` 调整），真机 3.12/3.15 树上实测报的是真实的 6.1.7601，所以那个 9200 只出现在开发机（Win11）一侧。
+- `tools/win7_check.bat <树>`：真机一条命令跑完 探针 + 隔离套件 + 验收套件，报告统一落 `logs/`；驱动解释器按 `%PYW7_TEST_PY%` → `py -3` → 姊妹树 的顺序选，不会用被测树自己。
+- 一次性诊断脚本（`_work/remote/`，不进发布包）：`envdiag.py`/`envread.py`/`envfix_probe.py`（环境块）、`stackprobe.py`（栈区间与栈指针实测）、`assertprobe.py`（把 CRT 断言引到 stderr）、`emoji_probe.py`（Unicode 路径 venv 分段取证）、`w704_matrix.py`（各启动模式矩阵）、`unwind_probe2.py`（外部视图线程计数）。
 
 ## [0.2.1] - 2026-12-20
 
@@ -123,6 +140,26 @@
 | §6.5.1 readme.rst | **已修** | 两棵树根目录的 `readme.rst` 原本是第三方 WMI 包的说明，已替换为 PythonWin7 自身的入口/开关/校验说明。 |
 | §6.5.2 3.12 清单 actions 为空 | 说明 | `pywin7-pack-manifest.json` 的 `actions` 两棵树分别是 486 / 418 条（每条带 SHA-256）；报告看到的空 `actions` 是 site-packages 门禁清单里"本来就没问题、无需动作"的条目（`actions: []` 属正常）。 |
 | §8 包审计 | 部分处理 | 见上面"包清单"：删 autogen 族 / acoustics / 3.15 的 chromadb 及其依赖，补 asyncssh、3.15 的 grpcio-tools；报告 §8.3 的 35 个候选中**一个都没有加**，已整理进 `docs/packages.md` 的"0.2.1 候选"一节等审阅。报告点名的 `mcp_use 1.7.0`（与 mcp 2.x 不兼容，import 失败）、`weasyprint`（缺 GObject）、`mpi4py`（缺 MPI 运行时）属"装上但不可用/缺原生组件"，需要决定删还是补原生运行时。 |
+
+### 真机复验第一轮（2026-12-21，AZUSA-PC：Win7 SP1 6.1.7601、i7-12700 20 逻辑核、64 GB、系统装有 VxKex）
+
+传输：两棵树的压缩包在真机 `certutil -hashfile SHA256` 与构建机完全一致后才解压使用。
+
+| 项 | 真机结果 |
+|---|---|
+| 验收套件（G0-G5+S） | **13/13 全绿**：`scan_tree` `missing=0 errors=0`、门禁 `verify` 4436 条 0 哈希问题、G5 运行时改写与负对照都符合预期 |
+| W7-01 深 C 递归 | **已修并在真机确认**：桩的 PE 栈保留 3,000,000；`-m test -q test_call test_descr test_isinstance` → `Tests result: SUCCESS`（报告附录 A 的 3.12 24 项里有这三项） |
+| W7-03 环境变量透传 | **已修并在真机确认**（含 `PYW7_HERMETIC=1` 开关） |
+| W7-05 `os.getppid()` | **已修并在真机确认**（含两层嵌套进程的父 PID 核对） |
+| W7-07 IDLE HiDPI | **已修并在真机确认**：`test_idle` 在无 `shcore` 时 SUCCESS（该用例改为 skip） |
+| W7-08 入口隔离 | **已修并在真机确认**：只有 `python.exe`/`pythonw.exe` 是入口，`.pyw7orig` 只作诊断 |
+| §5.1 `test_math` / `test_ctypes` | 真机上串行与 `-j2` 结论一致且都 SUCCESS —— 报告里"随运行方式变化"的这两项在 0.2.1 上不再复现 |
+| W7-06 Unicode 路径 venv | **部分修复**：希腊文路径的 venv 在真机已通过（报告里是失败项）；含 Emoji（代理对）的路径仍失败，`ensurepip` 报 `OSError: [Errno 22] Invalid argument`。已加 `emoji_probe.py` 做完整取证（见下） |
+| W7-04 环境变量 Unicode | **根因已定位**（见下） |
+
+**W7-04 根因**：树里带的 `ucrtbase.dll` 是 `10.0.10240.16390`（KB2999226 时代的通用 CRT）。它在初始化 `_wenviron` 时按系统 ANSI 代码页（这台机器是 cp936）转码，不能映射的字符变成 `?`：`λόγος` 的 ό/ς、`🐉`、`ä`/`ö` 都坏，而 `λγo`、`é`、`ü`、`€` 恰好能映射所以看着像"随机坏掉"。同一个进程里 `GetEnvironmentStringsW` 的原始环境块与 `GetEnvironmentVariableW` 都是完好的，且 `os.environ` 的值与 UCRT 的 `_wgetenv` 逐字符相同 —— 损坏发生在 UCRT 的环境初始化，不在我们的启动器（启动器全程用 W 系 API）。把树里的 `ucrtbase.dll` 临时换成系统里较新的 UCRT（这台机器 System32 有一份，VxKex 也带 `10.0.19041.789`），同一探针立刻不再有任何偏差。修法：随包发布新版 UCRT，第一轮先在真机验证（`stage2.bat`）。
+
+**未复现的疑点**：第一轮里 3.12 树的 `test_capi` 在探针下 900 秒超时；单独重跑 `-m test -v -u all --timeout=120 test_capi` 是 677 项 10 秒 SUCCESS。等第二轮看是否复现。
 
 ### 真机复验工具（本轮新增）
 

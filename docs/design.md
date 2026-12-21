@@ -77,7 +77,9 @@ CPython 3.15 自己改用 `NtQueryInformationProcess`，但 python315.dll 仍导
 - 清单：`ucrtbase.dll` + 15 个 `api-ms-win-crt-*-l1-1-0.dll`（CRT → ucrtbase 转发）+ 7 个 `api-ms-win-core-*`（Win7 官方转发，导出全部转发 kernel32）+ `api-ms-win-eventing-provider-l1-1-0.dll` = 24 个。
 - 为什么不用 Win11 的 api-ms-win-core-* 文件：它们转发到 kernelbase.dll，Win7 没有。
 - 符号覆盖：python314.dll/t + 67 pyd + numpy 23 二进制的 UCRT 符号并集对 10240 **零缺口**（唯一缺 `__uncaught_exceptions` 仅被 msvcp_win 引用 —— msvcp_win 在本方案中列为不支持，见 §7）。
-- 备选：VxKex 预构建 ucrtbase 19041（Win10 目标构建），换文件即可切换，默认不用。
+- **`ucrtbase.dll` 单独换成 10.0.14393.2990**（`assets/ucrt-10.0.14393/`，取自真机 System32 的那一份；api-set 转发件仍用 KB2999226 原件）。原因是在真机上逐字符实测：10240 这份的 `_wenviron` 初始化走系统 ANSI 代码页（这台机器 cp936），凡是码页不能表示的字符都变成 `?`——`λόγος` 的 ό/ς、`🐉`、`ä`/`ö` 坏掉，而恰好能映射的 `λγo`、`é`、`ü`、`€` 完好，看起来像"随机坏字符"。同一进程里 `GetEnvironmentStringsW` 的原始环境块与 `GetEnvironmentVariableW` 都是完好的，`os.environ` 与 `_wgetenv` 的值逐字符等于 cp936 往返结果，所以损失发生在 UCRT 的环境初始化，不在启动器。换成 14393 那份后两棵树的 Unicode 环境变量探针完全一致，3.12 的 Emoji 路径 venv/ensurepip 也一并可用（W7-04 / W7-06）。
+- **"取最新"在这里不成立**：本机 Windows SDK 的 10.0.19041 / 10.0.22621 / 10.0.26100 三份 redist 在真机上实测**都会**重现这个码页转换；其中 10.0.19041 那份与 VxKex 预构建的 10.0.19041.789 属同一版号线，实测结果一个坏一个干净。所以版本选择按真机实测结果定，不按版本号定。
+- 备选：VxKex 预构建 ucrtbase 19041（Win10 目标构建），换文件即可切换，同样实测干净（第三方来源，未采用）。
 
 ## 5. 运行时层（统一路线的核心）
 
@@ -173,13 +175,30 @@ CPython 3.15 自己改用 `NtQueryInformationProcess`，但 python315.dll 仍导
 以及 3.15 的 `test_threadstate_set_stack_protection`）会在保护触发前撞到保留区末尾，
 于是 `STATUS_STACK_OVERFLOW`（0xC00000FD）或 CRT 断言。2026-12-20 的 Win7 真机验收报告
 （W7-01/W7-02）就是这一条；在 Win11 上用 0.2.0 的 3.12 树同样能复现，换成 3 MB 启动器后
-三项测试全部通过。**改动 build.bat 的栈设置后必须重编并重跑 build_pack**（启动器副本
-会被复制进树的 `python.exe` / `pythonw.exe`）。
+三项测试全部通过（W7-01）。**W7-02 不是同一条**：3.15 的栈保护断言在真机上仍中止，
+根因是栈区间本身的实现，见 §6d。**改动 build.bat 的栈设置后必须重编并重跑 build_pack**
+（启动器副本会被复制进树的 `python.exe` / `pythonw.exe`）。
 
 3.12 及更早的 venv 桩（`Lib/venv/scripts/nt/python.exe`，venv 会把它复制进每个新
 venv）仍是官方的 1 MB 版本：2026-12-20 实测把它换成我们的启动器会让新 venv 的
 `ensurepip` 失败（pip 的 platformdirs 在注册表查询处抛 FileNotFoundError，官方桩不会），
 所以暂时保留官方桩。
+
+## 6d. 栈区间的自实现（`GetCurrentThreadStackLimits`）
+
+`PyKexLdr` 把栈保留抬到 3 MB 解决了 W7-01（递归撞保留区），但 3.15 的 W7-02 仍在真机上
+中止。2026-12-21 在真机上量到了根因：KxBase 的 `GetCurrentThreadStackLimits`（`KxBase/thread.c`，
+读 `TEB->DeallocationStack .. TEB->NtTib.StackBase`）报出的区间是 `0x160000..0x440000`，
+而同一时刻主线程栈上一个局部变量的地址是 `0x1849998` —— **区间不包含当前栈指针**
+（同一探针在 Win11 上走的是真 API，同一个调用通过）。CPython 的
+`hardware_stack_limits()` 把这对值直接喂进递归上限算术，于是 `tstate_set_stack` 的
+断言中止（`Fatal Python error: Aborted`，`_testinternalcapi.pyd` / `_test_capi`）。
+
+修法与 `Pss*` 同机制：`PyKexShim.dll` 自实现 `GetCurrentThreadStackLimits`，
+用 `__readgsqword(0)` 拿到调用线程的 TEB，取 NT_TIB 的 `StackBase`（栈顶）与
+`StackLimit`（已提交底部）——这两个字段在所有 Windows 版本上都存在，且构造上必然
+包住当前栈指针；`fixers.OWN_IMPL_FUNCS` 让它排在 KxBase 之前（`_classify` 与
+`patch_core_dlls` 两条路径都优先自研实现）。不依赖任何 Win8 API，也不需要 CRT。
 
 ## 7. 明确不支持的项
 

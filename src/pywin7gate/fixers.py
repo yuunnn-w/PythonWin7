@@ -244,6 +244,9 @@ OWN_IMPL_FUNCS = {
     "psscapturesnapshot": "pykexshim.dll",
     "pssquerysnapshot": "pykexshim.dll",
     "pssfreesnapshot": "pykexshim.dll",
+    # KxBase's TEB pair does not contain the live stack pointer on Windows 7
+    # (acceptance report W7-02); PyKexShim reads the calling thread's TEB.
+    "getcurrentthreadstacklimits": "pykexshim.dll",
 }
 
 
